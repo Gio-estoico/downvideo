@@ -64,6 +64,10 @@ The `done` event of `get` gives:
 
 ## Workflow: "make notes of this video"
 
+0. **First time on this machine:** run `downvideo doctor`. If `modelo_descargado` is
+   false, run `downvideo model` (in the background if you can) before anything else.
+   It downloads about 700 MB, and stdout stays silent while it does, so a short tool
+   timeout would kill it halfway.
 1. **Optional:** `downvideo info <url>`. Show the user the title and duration. If the
    video is longer than 30 minutes, give a time estimate: download time plus about
    1–2 minutes per hour of video on GPU, or 10–20 minutes per hour on CPU.

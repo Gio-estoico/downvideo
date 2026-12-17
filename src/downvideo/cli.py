@@ -375,6 +375,16 @@ def main(argv=None) -> int:
         except Exception:  # noqa: BLE001
             pass
     args = list(sys.argv[1:] if argv is None else argv)
+    # agents often write the output flags first (`downvideo --json doctor`):
+    # move them after the command, where argparse expects them
+    flags = [x for x in args if x in ("--json", "--human", "-q", "--quiet")]
+    args = [x for x in args if x not in flags]
+    if args and args[0] not in COMMANDS and not args[0].startswith("-"):
+        args = ["get"] + args
+    if args and args[0] in COMMANDS and args[0] != "mcp":
+        args = args[:1] + flags + args[1:]
+    elif flags and not args:
+        args = ["get"] + flags
     # `downvideo <url>` == `downvideo get <url>`; bare `downvideo` in a terminal = interactive
     if not args:
         if sys.stdin.isatty() and sys.stdout.isatty():
@@ -384,7 +394,12 @@ def main(argv=None) -> int:
             return EXIT_USAGE
     elif args[0] not in COMMANDS and not args[0].startswith("-"):
         args = ["get"] + args
-    a = build_parser().parse_args(args)
+    try:
+        a = build_parser().parse_args(args)
+    except SystemExit as e:  # argparse: --help/--version (0) or bad usage (2)
+        if e.code and ("--json" in flags or (not sys.stdout.isatty() and "--human" not in flags)):
+            Out(True).error("argumentos invalidos (ver downvideo --help)", EXIT_USAGE)
+        return e.code or 0
     if a.cmd == "mcp":
         return cmd_mcp(a, None)
     as_json = getattr(a, "json", False) or (not sys.stdout.isatty() and not getattr(a, "human", False))

@@ -30,6 +30,8 @@ They will need to open a new terminal or restart Claude Code afterwards.
 
 The first install downloads about 1–2 GB of libraries plus about 700 MB of model, so allow up to 10 minutes and run it in the background if you can. Don't start it a second time while it runs.
 
+On Windows, `uv sync` can fail with "being used by another process" (os error 32). That happens because the DownVideo server for this session is running from the same environment. Tell the user to disable it with `/mcp` and run setup again, or to run the script from a separate terminal and then restart Claude Code.
+
 ## 3. Explain the result
 
 The script ends with the `doctor` report, as JSON. Translate it for the user:

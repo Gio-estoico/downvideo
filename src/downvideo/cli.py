@@ -156,35 +156,17 @@ def cmd_get(a, out: Out) -> int:
     return code
 
 
-_GEAR = [
-    "        ▄██▄    ▄██▄        ",
-    "   ▄▄   ██████████████   ▄▄   ",
-    "  ████▄██▀▀▀      ▀▀▀██▄████  ",
-    "   ▀███▀    █▄         ▀███▀   ",
-    " ▄▄███      ███▄         ███▄▄ ",
-    " █████      █████▄       █████ ",
-    " ▀▀███      ███▀         ███▀▀ ",
-    "   ▄███▄    █▀         ▄███▄   ",
-    "  ████▀██▄▄▄      ▄▄▄██▀████  ",
-    "   ▀▀   ██████████████   ▀▀   ",
-    "        ▀██▀    ▀██▀        ",
-]
-_SHADES = ["#ff3b3b", "#f03030", "#e02626", "#d01e1e", "#c01818", "#b01414",
-           "#a01010", "#900d0d", "#800a0a", "#700808", "#600606"]
-
-
 def welcome(out: Out) -> None:
     """Banner for the interactive console."""
     from rich.table import Table
     from rich.text import Text
 
+    from .banner import gear_text
     from .config import BASE_DIR
-    gear = Text()
-    for line, color in zip(_GEAR, _SHADES):
-        gear.append(line + "\n", style=f"bold {color}")
+    gear = gear_text()
     info = Text()
-    info.append("\n\n")
-    info.append("D O W N V I D E O", style="bold white")
+    info.append("\n\n\n\n\n")
+    info.append("D O W N V I D E O", style="bold #f2ede8")
     info.append(f"   v{__version__}\n", style="grey50")
     info.append("video  >  transcripcion  >  apuntes\n\n", style="#c01818")
     info.append("Carpeta  ", style="grey50")

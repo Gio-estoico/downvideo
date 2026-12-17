@@ -1,0 +1,11 @@
+{
+  "name": "downvideo",
+  "owner": { "name": "Gio-estoico" },
+  "plugins": [
+    {
+      "name": "downvideo",
+      "source": "./",
+      "description": "Video to transcript to study notes, 100% local."
+    }
+  ]
+}

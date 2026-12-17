@@ -1,0 +1,148 @@
+"""External tools: ffmpeg and yt-dlp (both shipped inside the venv)."""
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from .config import MEDIA_EXT
+
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def ffmpeg_exe() -> str:
+    """DOWNVIDEO_FFMPEG, then PATH, then the binary bundled by imageio-ffmpeg."""
+    env = os.environ.get("DOWNVIDEO_FFMPEG")
+    if env and os.path.isfile(env):
+        return env
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception as e:  # noqa: BLE001
+        raise RuntimeError(
+            "No encuentro ffmpeg. Instalalo (winget install Gyan.FFmpeg / brew install ffmpeg "
+            "/ apt install ffmpeg) o defini DOWNVIDEO_FFMPEG con la ruta al ejecutable."
+        ) from e
+
+
+def deno_exe() -> str:
+    """JS runtime yt-dlp needs for YouTube. '' if none is available."""
+    try:
+        import deno
+        p = deno.find_deno_bin()
+        if p and os.path.isfile(p):
+            return p
+    except Exception:  # noqa: BLE001
+        pass
+    return shutil.which("deno") or ""
+
+
+def ytdlp_version() -> str:
+    try:
+        from yt_dlp.version import __version__
+        return __version__
+    except Exception as e:  # noqa: BLE001
+        return f"error: {e}"
+
+
+def normalize_url(video: str) -> str:
+    """Full URL, bare YouTube ID (11 chars) or bare Vimeo ID (digits)."""
+    v = video.strip()
+    if "://" in v:
+        return v
+    if v.isdigit():
+        return f"https://player.vimeo.com/video/{v}"
+    if len(v) == 11 and re.fullmatch(r"[\w-]{11}", v):
+        return f"https://www.youtube.com/watch?v={v}"
+    return v
+
+
+def ytdlp_cmd(url: str, dest: Path, referer: str = "", audio_only: bool = False,
+              folder_from_title: bool = False) -> list:
+    """folder_from_title: save into dest/<video title>/ (one folder per video)."""
+    ff = ffmpeg_exe()
+    name = "%(title).120B [%(id)s].%(ext)s"
+    if folder_from_title:
+        name = "%(title).80B/" + name
+    cmd = [sys.executable, "-m", "yt_dlp", "--no-update", "--newline", "--no-playlist",
+           "--ffmpeg-location", ff,
+           # print title/duration as soon as metadata is known, and the final path
+           "--no-simulate", "--progress",
+           "--print", "before_dl:DV_INFO %(duration)s %(title)s",
+           "--print", "after_move:DV_FILE %(filepath)s",
+           "-o", str(dest / name)]
+    dn = deno_exe()
+    if dn:
+        cmd += ["--js-runtimes", f"deno:{dn}"]
+    if referer:
+        cmd += ["--referer", referer]
+    if audio_only:
+        cmd += ["-f", "bestaudio/best", "-x", "--audio-format", "m4a"]
+    else:
+        cmd += ["-f", "bv*+ba/b", "--merge-output-format", "mp4"]
+    cmd.append(url)
+    return cmd
+
+
+# Translate the usual yt-dlp failures into something a person can act on.
+_HINTS = [
+    (r"Private video|members-only|Join this channel", "El video es privado o solo para miembros."),
+    (r"Sign in to confirm|not a bot|cookies", "YouTube pide iniciar sesion. Proba con --cookies-from-browser (ver README)."),
+    (r"Video unavailable|video is unavailable|has been removed|does not exist|404", "El video no existe o fue borrado. Revisa el link."),
+    (r"not available in your country|geo", "El video esta bloqueado en tu pais."),
+    (r"Unsupported URL", "yt-dlp no reconoce ese sitio. Si es un embed, pasa el link del reproductor y el referer."),
+    (r"HTTP Error 403", "El sitio rechazo la descarga (403). Si es un embed privado, pasa referer con el dominio del curso."),
+    (r"JavaScript runtime|n challenge|nsig", "Falta o fallo el runtime de JavaScript (deno) que YouTube exige. Corre: downvideo doctor."),
+]
+
+
+def explain_ytdlp_error(lines: list) -> str:
+    errs = [l for l in lines if "ERROR" in l]
+    raw = errs[-1] if errs else (lines[-1] if lines else "sin detalle")
+    for pat, hint in _HINTS:
+        if re.search(pat, raw, re.I):
+            return f"{hint} (yt-dlp: {raw[:200]})"
+    return f"yt-dlp fallo: {raw[:300]}. Si pasa con todos los links, actualiza yt-dlp: downvideo update"
+
+
+def run_ytdlp(cmd: list, dest: Path, on_line, cancelled) -> dict:
+    """Run yt-dlp; on_line(kind, text) receives 'info' / 'progress' / 'log'."""
+    dest.mkdir(parents=True, exist_ok=True)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                         encoding="utf-8", errors="replace", creationflags=_NO_WINDOW)
+    tail, files = [], []
+    for line in p.stdout:
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith("DV_FILE "):
+            files.append(line[8:])
+        elif line.startswith("DV_INFO "):
+            on_line("info", line[8:])
+        elif line.startswith("[download]") and "%" in line:
+            on_line("progress", line[:120])
+        else:
+            tail = (tail + [line[:300]])[-30:]
+            on_line("log", line[:200])
+        if cancelled():
+            p.kill()
+            raise RuntimeError("cancelado por el usuario")
+    rc = p.wait()
+    media = [f for f in files if os.path.isfile(f) and f.lower().endswith(MEDIA_EXT)]
+    if rc != 0 and not media:
+        raise RuntimeError(explain_ytdlp_error(tail))
+    folder = str(Path(media[0]).parent) if media else str(dest)
+    return {"media": media, "carpeta": folder}
+
+
+def to_wav16k(media: str, wav: str) -> None:
+    r = subprocess.run([ffmpeg_exe(), "-y", "-v", "error", "-i", media, "-vn", "-ac", "1",
+                        "-ar", "16000", wav], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", creationflags=_NO_WINDOW)
+    if r.returncode != 0:
+        raise RuntimeError(f"ffmpeg no pudo leer el audio de {Path(media).name}: "
+                           f"{(r.stderr or '').strip()[-300:]}")

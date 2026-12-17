@@ -1,0 +1,10 @@
+{
+  "name": "downvideo",
+  "version": "0.1.0",
+  "description": "Turn any online video into a study folder: download with yt-dlp, transcribe locally (NVIDIA Parakeet, GPU or CPU) and write structured notes in Markdown.",
+  "author": { "name": "Gio-estoico" },
+  "homepage": "https://github.com/Gio-estoico/downvideo",
+  "repository": "https://github.com/Gio-estoico/downvideo",
+  "license": "MIT",
+  "keywords": ["video", "transcription", "yt-dlp", "parakeet", "notes", "mcp"]
+}

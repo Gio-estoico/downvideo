@@ -120,9 +120,13 @@ def cmd_get(a, out: Out) -> int:
     if not urls:
         if out.json or not sys.stdin.isatty():
             return out.error("falta el link (downvideo get <url>)", EXIT_USAGE)
-        urls = [input("Link del video (o de la pagina que lo tiene): ").strip()]
+        welcome(out)
+        urls = [out.console.input("[bold #e02626]›[/] Link: ").strip()]
+        if not urls[0]:
+            return out.error("no pegaste ningun link", EXIT_USAGE)
         if not a.name:
-            a.name = input("Nombre de la carpeta (Enter = titulo del video): ").strip()
+            a.name = out.console.input(
+                "[bold #e02626]›[/] Carpeta [grey50](Enter = titulo del video)[/]: ").strip()
     if a.name and len(urls) > 1:
         return out.error("--name sirve para un solo link", EXIT_USAGE)
     code = EXIT_OK
@@ -150,6 +154,48 @@ def cmd_get(a, out: Out) -> int:
             "(ver: downvideo guide)",
         ])
     return code
+
+
+_GEAR = [
+    "        ▄██▄    ▄██▄        ",
+    "   ▄▄   ██████████████   ▄▄   ",
+    "  ████▄██▀▀▀      ▀▀▀██▄████  ",
+    "   ▀███▀    █▄         ▀███▀   ",
+    " ▄▄███      ███▄         ███▄▄ ",
+    " █████      █████▄       █████ ",
+    " ▀▀███      ███▀         ███▀▀ ",
+    "   ▄███▄    █▀         ▄███▄   ",
+    "  ████▀██▄▄▄      ▄▄▄██▀████  ",
+    "   ▀▀   ██████████████   ▀▀   ",
+    "        ▀██▀    ▀██▀        ",
+]
+_SHADES = ["#ff3b3b", "#f03030", "#e02626", "#d01e1e", "#c01818", "#b01414",
+           "#a01010", "#900d0d", "#800a0a", "#700808", "#600606"]
+
+
+def welcome(out: Out) -> None:
+    """Banner for the interactive console."""
+    from rich.table import Table
+    from rich.text import Text
+
+    from .config import BASE_DIR
+    gear = Text()
+    for line, color in zip(_GEAR, _SHADES):
+        gear.append(line + "\n", style=f"bold {color}")
+    info = Text()
+    info.append("\n\n")
+    info.append("D O W N V I D E O", style="bold white")
+    info.append(f"   v{__version__}\n", style="grey50")
+    info.append("video  >  transcripcion  >  apuntes\n\n", style="#c01818")
+    info.append("Carpeta  ", style="grey50")
+    info.append(f"{BASE_DIR}\n\n", style="white")
+    info.append("Pega el link del video o de la pagina que lo tiene.\n", style="white")
+    info.append("Ctrl+C sale  ·  downvideo --help  ·  downvideo guide", style="grey50")
+    grid = Table.grid(padding=(0, 3))
+    grid.add_row(gear, info)
+    out.console.print()
+    out.console.print(grid)
+    out.console.rule(style="#600606")
 
 
 def _chooser(out: Out):

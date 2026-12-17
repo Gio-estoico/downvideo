@@ -24,7 +24,7 @@ The DownVideo MCP tools (`transcribir_link`, `job_estado`, …) must be availabl
 
 ## Step 1: start the job right away
 
-Don't ask anything first.
+Don't ask anything first. (If you want to check the video before downloading, `info_video(url)` returns title, duration and chapters in a few seconds.)
 
 - If the user gave a folder name ("bajalo en Curso de Python"), pass it as `carpeta`. Remove characters Windows rejects in folder names: `\ / : * ? " < > |`. If you changed it, say so.
 - If they didn't, leave `carpeta` empty. The server creates a folder named after the video title and names the transcript the same way.
@@ -51,18 +51,18 @@ If the video is longer than 30 minutes, say roughly how long it will take: downl
 
 ## Step 3: wait
 
-Check `job_estado` about every 30 seconds, not in a tight loop. When `progreso` changes, report it in one short line. Never invent percentages.
+Check `job_estado` about every 30 seconds, not in a tight loop. When `etapa` or `progreso` changes, report it in one short line. Never invent percentages.
 
-If `progreso` says it is downloading the model, warn that this happens only the first time (about 700 MB).
+If `etapa` is `model_download`, warn that this happens only the first time (about 700 MB).
 
 If `estado` is `error`, show the `error` text as is. It already explains the cause and the fix. Offer to retry only when the fix is something you can do yourself, such as adding `referer` or using another link.
 
 ## Step 4: gather the sources
 
 When `estado` is `listo`:
-- The transcript path is `resultado.transcripcion.salida`.
-- The duration is `resultado.transcripcion.duracion_seg`.
-- The folder is `resultado.descarga.carpeta`.
+- The transcript path is `resultado.transcripcion`.
+- The duration is `resultado.detalle.duracion_seg`.
+- The folder is `resultado.carpeta`.
 
 **Transcript:** call `leer_transcripcion(ruta)`. If `siguiente` is not null, call it again with `desde=siguiente` until it is null. For very long videos, write the notes section by section as you read.
 
@@ -70,49 +70,15 @@ When `estado` is `listo`:
 
 ## Step 5: write the notes
 
-Create `<Folder>.md` in the same folder, in the video's language unless the user asks for another.
+Create `<Folder>.md` in the same folder (`resultado.notas_sugeridas`).
 
-**Take the lens the content calls for.** Summarize a finance video the way a financial analyst would, a coding video the way an engineer would, a negotiation video the way a consultant would. Name that lens in one line under the H1.
-
-```markdown
-# <Video title>
-
-*Notes from the perspective of <the lens you chose>.*
-
-**Source:** <link> · **Duration:** <MM:SS> · **Language:** <language of the transcript>
-**Materials included:** <names of the PDF/Excel/Word files, or "none">
-
-## Executive summary
-<3–5 lines: what it's about and what the viewer takes away.>
-
-## Cheat sheet
-<Ultra-condensed recap in short bullets, about half a page.>
-
-## Walkthrough
-<Every concept, in order. Use tables and > quotes where they help. Add the
-timestamp from the transcript to key points: (12:04)>
-
-## Supporting material
-<Real structure and data from the PDF/Excel files. Leave the whole section out
-if there were no materials.>
-
-## Action items
-- [ ] <Only if the video asks the viewer to do something concrete.>
-
-## Open questions
-<Whatever was left unanswered or promised but not delivered.>
-```
-
-Rules:
-- **Stay faithful to the sources.** No invented figures. A number that isn't in the transcript or the materials doesn't go in.
-- **Timestamps come from the transcript**: every line starts with `[MM:SS]`. Use them in the walkthrough.
-- **Proper names:** speech recognition spells them by ear. Mark doubtful ones `[sic?]`.
-- **Length scales with the video:** 10 minutes is about one page, one hour is three or four.
-- **Drop empty sections.** Never leave a heading with "N/A".
-
+Follow the **"Notes format"** section of `src/downvideo/GUIDE.md` in the plugin root (two levels above this skill's directory). Read it before writing. In short:
+- Name the lens you write from.
+- Then: summary, cheat sheet, walkthrough with `(MM:SS)` timestamps, material from the attached files, action items, open questions.
+- Stay faithful to the sources and drop empty sections.
 ## Step 6: close
 
-Report briefly: the folder path, the video duration, how long the process took (`transcurrido_seg`), and whether it ran on `cuda` or `cpu` (`resultado.transcripcion.dispositivo`).
+Report briefly: the folder path, the video duration, how long the process took (`transcurrido_seg`), and whether it ran on `cuda` or `cpu` (`resultado.detalle.dispositivo`).
 
 ## Several links at once
 

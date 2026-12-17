@@ -13,6 +13,7 @@ dependencies = [
     "yt-dlp[default]>=2025.11.12",
     "imageio-ffmpeg>=0.5",
     "deno>=2.0",
+    "rich>=13",
 ]
 
 [project.optional-dependencies]

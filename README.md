@@ -14,7 +14,43 @@ DownVideo/
     └── Curso de Python.md              los apuntes
 ```
 
-## Instalación (Claude Code)
+## Instalación como comando de consola
+
+Necesitás [uv](https://docs.astral.sh/uv/getting-started/installation/).
+
+```
+uv tool install "downvideo[gpu] @ git+https://github.com/Gio-estoico/downvideo"   # con GPU NVIDIA
+uv tool install "downvideo[cpu] @ git+https://github.com/Gio-estoico/downvideo"   # sin GPU
+downvideo model     # baja el modelo (~700 MB, una vez)
+downvideo doctor    # revisa que todo esté bien
+```
+
+## Uso desde la consola
+
+```
+downvideo https://youtu.be/XXXX                 baja, transcribe y crea la carpeta con el título
+downvideo                                       modo interactivo: te pide el link
+downvideo get <link> -n "Curso Python" -a       nombre de carpeta, solo audio
+downvideo info <link>                           título, duración y capítulos sin bajar nada
+downvideo file clase.mp4                        transcribir un archivo local
+downvideo folder "Mis clases"                   transcribir todo lo pendiente de una carpeta
+downvideo read "Curso Python"                   mostrar la transcripción
+downvideo update                                actualizar yt-dlp si YouTube falla
+```
+
+### Con cualquier agente de IA
+
+DownVideo está pensado para que lo maneje una IA desde la terminal (Claude Code, Codex, Gemini CLI, Cursor…):
+
+- Cuando la salida no va a una terminal (o con `--json`), imprime **JSON Lines**: un evento por línea, con `done` o `error` al final.
+- Los códigos de salida son fijos: 0 ok, 2 uso, 3 descarga, 4 transcripción.
+- `downvideo guide` le explica al agente el flujo completo y el formato de apuntes.
+- `AGENTS.md` en la raíz del repo, para agentes que trabajan sobre el código.
+- `downvideo mcp` levanta el servidor MCP para clientes que lo prefieran.
+
+Decile a tu agente: *"corré `downvideo guide` y después haceme apuntes de este video: <link>"*.
+
+## Instalación como plugin de Claude Code
 
 Necesitás [uv](https://docs.astral.sh/uv/getting-started/installation/) instalado.
 

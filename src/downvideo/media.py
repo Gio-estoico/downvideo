@@ -50,8 +50,11 @@ def ytdlp_version() -> str:
 
 
 def normalize_url(video: str) -> str:
-    """Full URL, bare YouTube ID (11 chars) or bare Vimeo ID (digits)."""
-    v = video.strip()
+    """Full URL (also inside pasted text), bare YouTube ID (11 chars) or bare Vimeo ID."""
+    v = video.strip().strip("<>\"'")
+    m = re.search(r"https?://\S+", v)
+    if m:
+        return m.group(0).rstrip(").,;\"'>")
     if "://" in v:
         return v
     if v.isdigit():
@@ -59,6 +62,64 @@ def normalize_url(video: str) -> str:
     if len(v) == 11 and re.fullmatch(r"[\w-]{11}", v):
         return f"https://www.youtube.com/watch?v={v}"
     return v
+
+
+def has_extractor(url: str) -> bool:
+    """True if a site-specific yt-dlp extractor handles the URL (not the generic one)."""
+    try:
+        from yt_dlp.extractor import gen_extractor_classes
+        return any(ie.suitable(url) for ie in gen_extractor_classes()
+                   if ie.ie_key() != "Generic")
+    except Exception:  # noqa: BLE001
+        return True  # unknown: let yt-dlp decide
+
+
+# Video players commonly embedded in course sites, blogs and landing pages.
+_EMBEDS = [
+    (r"(?:youtube(?:-nocookie)?\.com/(?:embed/|watch\?v=|shorts/|live/|v/)|youtu\.be/)"
+     r"([\w-]{11})", "https://www.youtube.com/watch?v={}"),
+    (r"(?:player\.vimeo\.com/video/|vimeo\.com/)(\d{6,})(?:\?h=|/)?([0-9a-f]{6,})?",
+     None),  # handled below: keeps the private hash
+    (r"(?:fast\.wistia\.(?:net|com)/embed/(?:iframe|medias)/|wistia_async_)([a-z0-9]{8,})",
+     "https://fast.wistia.net/embed/iframe/{}"),
+    (r"loom\.com/(?:share|embed)/([0-9a-f]{32})", "https://www.loom.com/share/{}"),
+    (r"(https://player-vz-[\w.-]+\.pandavideo\.com\.br/embed/\?v=[0-9a-f-]{36})", "{}"),
+    (r"(https://iframe\.mediadelivery\.net/(?:embed|play)/\d+/[0-9a-f-]{36})", "{}"),
+    (r"(https?://[^\s\"'<>]+?\.(?:m3u8|mp4)(?:\?[^\s\"'<>]*)?)", "{}"),
+]
+
+
+def find_embeds(page_url: str, timeout: int = 15) -> list:
+    """Video URLs embedded in a web page, in order of appearance, without duplicates."""
+    import html
+    import urllib.request
+    req = urllib.request.Request(page_url, headers={
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                      "(KHTML, like Gecko) Chrome/130.0 Safari/537.36",
+        "Accept-Language": "es,en;q=0.8"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            raw = r.read(5_000_000).decode("utf-8", "replace")
+    except Exception:  # noqa: BLE001
+        return []
+    text = html.unescape(raw).replace("\\/", "/")
+    found = []
+    for pat, tpl in _EMBEDS:
+        for m in re.finditer(pat, text, re.I):
+            start = m.start()
+            if tpl is None:  # vimeo
+                vid, h = m.group(1), m.group(2)
+                u = f"https://player.vimeo.com/video/{vid}" + (f"?h={h}" if h else "")
+            else:
+                u = tpl.format(m.group(1))
+            found.append((start, u))
+    out, seen = [], set()
+    for _, u in sorted(found):
+        key = re.sub(r"[?&]h=.*", "", u)
+        if key not in seen and u != page_url:
+            seen.add(key)
+            out.append(u)
+    return out
 
 
 def ytdlp_cmd(url: str, dest: Path, referer: str = "", audio_only: bool = False,

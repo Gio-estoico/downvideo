@@ -16,7 +16,7 @@ from .pipeline import (EXIT_CANCELLED, EXIT_ERROR, EXIT_OK, EXIT_USAGE, DownVide
 COMMANDS = {"get", "file", "folder", "info", "read", "doctor", "model", "update",
             "guide", "mcp", "config"}
 
-STAGE_LABEL = {"download": "Descargando", "audio": "Extrayendo audio",
+STAGE_LABEL = {"scan": "Buscando el video en la pagina", "download": "Descargando", "audio": "Extrayendo audio",
                "model": "Cargando modelo", "model_download": "Bajando modelo (~700 MB, 1.a vez)",
                "transcribe": "Transcribiendo"}
 
@@ -63,7 +63,10 @@ class Out:
                 self.emit(e)
             return
         kind = e["event"]
-        if kind == "info":
+        if kind == "log" and e["text"].startswith("video encontrado"):
+            self.stop_bar()
+            self.say(f"[cyan]{e['text']}[/cyan]")
+        elif kind == "info":
             d = e.get("duration_s")
             self.stop_bar()
             self.say(f"[bold]{e['title']}[/bold]" + (f"  ({_mmss(d)})" if d else ""))
@@ -117,7 +120,7 @@ def cmd_get(a, out: Out) -> int:
     if not urls:
         if out.json or not sys.stdin.isatty():
             return out.error("falta el link (downvideo get <url>)", EXIT_USAGE)
-        urls = [input("Link del video: ").strip()]
+        urls = [input("Link del video (o de la pagina que lo tiene): ").strip()]
         if not a.name:
             a.name = input("Nombre de la carpeta (Enter = titulo del video): ").strip()
     if a.name and len(urls) > 1:
@@ -131,7 +134,8 @@ def cmd_get(a, out: Out) -> int:
         try:
             r = pipeline.process_link(url, folder, a.lang, a.format, a.model,
                                       keep_video=not a.audio_only, referer=a.referer,
-                                      name_as_folder=bool(a.name), on_event=out.event)
+                                      name_as_folder=bool(a.name), on_event=out.event,
+                                      choose=_chooser(out))
         except DownVideoError as e:
             code = out.error(str(e), e.code)
             continue
@@ -146,6 +150,25 @@ def cmd_get(a, out: Out) -> int:
             "(ver: downvideo guide)",
         ])
     return code
+
+
+def _chooser(out: Out):
+    """Page with several videos: ask a person; agents get the first + an embeds event."""
+    if out.json or not sys.stdin.isatty():
+        return None
+
+    def choose(cands: list) -> int:
+        out.stop_bar()
+        out.say(f"La pagina tiene {len(cands)} videos:")
+        for n, c in enumerate(cands, 1):
+            out.say(f"  {n}. {c}")
+        while True:
+            ans = input(f"Cual bajo? [1-{len(cands)}, Enter = 1]: ").strip()
+            if not ans:
+                return 0
+            if ans.isdigit() and 1 <= int(ans) <= len(cands):
+                return int(ans) - 1
+    return choose
 
 
 def cmd_file(a, out: Out) -> int:

@@ -89,7 +89,8 @@ Corré el diagnóstico: `/downvideo:setup doctor`, o desde la carpeta del plugin
 
 - **YouTube empieza a fallar con todos los links:** YouTube cambia seguido y yt-dlp se actualiza para seguirlo. Corré `uv run downvideo update`.
 - **Corre en CPU teniendo NVIDIA:** reinstalá con `scripts/install.ps1 -Gpu` (o `install.sh --gpu`) y actualizá el driver de la placa.
-- **Video privado de una plataforma de cursos:** pedile a Claude que reintente con el `referer` del sitio.
+- **Tengo el link de la página, no del video:** pegalo igual. DownVideo busca el video que la página tiene adentro (YouTube, Vimeo, Wistia, Loom, Panda, Bunny o .mp4/.m3u8 directo). Si hay varios, te deja elegir.
+- **Video privado de una plataforma de cursos:** pedile a Claude que reintente con el `referer` del sitio. Si la página pide login, no se puede leer: copiá el link del reproductor.
 - **Idiomas:** Parakeet v3 cubre 25 idiomas europeos (español, inglés, portugués, francés, alemán, italiano, ruso, etc.). Para otros, configurá un modelo Whisper: `DOWNVIDEO_MODEL=onnx-community/whisper-large-v3-turbo`.
 
 ## Probado en

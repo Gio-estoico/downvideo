@@ -40,6 +40,7 @@ Change other options only when asked:
 - `guardar_video=false`: audio only, faster, no .mp4.
 - `idioma`: ISO code ("es", "en"). With Parakeet it only filters noise from other alphabets.
 - `referer`: private embeds on course platforms. Use the site's domain.
+- The link can be a web page that embeds the video: the server finds the player itself (first one if there are several) and uses the page as referer.
 
 ## Step 2: confirm it's the right video
 

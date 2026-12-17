@@ -5,6 +5,8 @@ Every step reports through on_event(dict). Event shapes:
   {"event": "stage", "stage": "download"|"audio"|"model"|"model_download"|"transcribe"}
   {"event": "progress", "stage": str, "percent": int|None, "text": str}
   {"event": "log", "text": str}
+  {"event": "embeds", "page": str, "candidates": [str]}   (page with several videos)
+Stage "scan" = looking for a video embedded in a web page.
 """
 import re
 from pathlib import Path
@@ -116,17 +118,42 @@ def transcribe_file(src: str, out: str, fmt: str = "txt", language: str = "auto"
         raise DownVideoError(str(e), code) from e
 
 
+def resolve_link(url: str, referer: str = "", on_event=lambda e: None,
+                 choose=None) -> tuple:
+    """Turn whatever was pasted into a downloadable video URL.
+
+    A link to a page that only *contains* a video (course lesson, blog post,
+    landing) is scanned for embedded players. Returns (video_url, referer).
+    choose(candidates) -> index picks one when the page has several; without
+    it the first is used and the list goes out in an "embeds" event."""
+    link = media.normalize_url(url)
+    if not link.startswith("http") or media.has_extractor(link):
+        return link, referer
+    on_event({"event": "stage", "stage": "scan"})
+    cands = media.find_embeds(link)
+    if not cands:
+        return link, referer  # let yt-dlp's generic extractor try
+    i = 0
+    if len(cands) > 1:
+        on_event({"event": "embeds", "page": link, "candidates": cands})
+        if choose:
+            i = choose(cands)
+    on_event({"event": "log", "text": f"video encontrado en la pagina: {cands[i]}"})
+    return cands[i], referer or link
+
+
 def process_link(url: str, folder: str = "", language: str = "auto", fmt: str = "txt",
                  model: str = "", keep_video: bool = True, referer: str = "",
                  name_as_folder: bool = False, on_event=lambda e: None,
-                 cancelled=lambda: False) -> dict:
+                 cancelled=lambda: False, choose=None) -> dict:
     """Download + transcribe. Empty folder: new folder named after the video title,
     and the transcript takes that name."""
     fmt = check_format(fmt)
     dest = resolve(folder) if folder else BASE_DIR
     check_writable(dest)
     auto = not folder
-    link = media.normalize_url(url)
+    page = media.normalize_url(url)
+    link, referer = resolve_link(url, referer, on_event, choose)
     cmd = media.ytdlp_cmd(link, dest, referer, audio_only=not keep_video,
                           folder_from_title=auto)
     try:
@@ -140,7 +167,8 @@ def process_link(url: str, folder: str = "", language: str = "auto", fmt: str = 
     src = dl["media"][0]
     tr = transcribe_file(src, out_path(src, fmt, auto or name_as_folder), fmt, language,
                          model, on_event, cancelled)
-    return {"url": link, "carpeta": dl["carpeta"], "video": src,
+    return {"url": link, "pagina": page if page != link else None,
+            "carpeta": dl["carpeta"], "video": src,
             "transcripcion": tr["salida"], "notas_sugeridas":
                 str(Path(dl["carpeta"]) / f"{Path(dl['carpeta']).name}.md"),
             "detalle": tr}
@@ -168,9 +196,10 @@ def video_info(url: str, referer: str = "") -> dict:
     dn = media.deno_exe()
     if dn:
         cmd += ["--js-runtimes", f"deno:{dn}"]
+    link, referer = resolve_link(url, referer)
     if referer:
         cmd += ["--referer", referer]
-    r = subprocess.run(cmd + [media.normalize_url(url)], capture_output=True, text=True,
+    r = subprocess.run(cmd + [link], capture_output=True, text=True,
                        encoding="utf-8", errors="replace",
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if r.returncode != 0:

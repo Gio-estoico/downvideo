@@ -31,10 +31,18 @@ Events emitted while working:
 
 ```
 {"event":"info","title":"...","duration_s":754}                 as soon as metadata is known
-{"event":"stage","stage":"download|audio|model|model_download|transcribe"}
+{"event":"stage","stage":"scan|download|audio|model|model_download|transcribe"}
 {"event":"progress","stage":"download|transcribe","percent":42,"text":"..."}
+{"event":"embeds","page":"...","candidates":["...","..."]}      page holds several videos
 {"event":"done", ...result...}
 ```
+
+`<url>` can be the video itself or **any web page that embeds it** (lesson page,
+blog post, landing). DownVideo scans the page for YouTube, Vimeo, Wistia, Loom,
+Panda, Bunny or direct .mp4/.m3u8 players, uses the page as referer, and
+reports `pagina` in `done`. If the page has several videos it takes the first
+and emits `embeds`: to get another one, run `get` again with that candidate URL.
+Pages behind a login can't be scanned: ask the user for the player link.
 
 ## Commands
 

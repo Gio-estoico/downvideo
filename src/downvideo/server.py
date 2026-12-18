@@ -299,7 +299,7 @@ def job_cancelar(job_id: str) -> dict:
         if not j:
             return {"error": f"job desconocido: {job_id}"}
         j["cancelar"] = True
-    return {"ok": True, "id": job_id, "nota": "se detiene en el proximo chequeo"}
+    return {"ok": True, "id": job_id, "nota": "se detiene en el próximo chequeo"}
 
 
 @mcp.tool()

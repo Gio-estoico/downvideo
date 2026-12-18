@@ -29,7 +29,7 @@ def ffmpeg_exe() -> str:
     except Exception as e:
         raise RuntimeError(
             "No encuentro ffmpeg. Instalalo (winget install Gyan.FFmpeg / brew install ffmpeg "
-            "/ apt install ffmpeg) o defini DOWNVIDEO_FFMPEG con la ruta al ejecutable."
+            "/ apt install ffmpeg) o definí DOWNVIDEO_FFMPEG con la ruta al ejecutable."
         ) from e
 
 
@@ -215,25 +215,25 @@ _HINTS = [
     (r"Private video|members-only|Join this channel", "El video es privado o solo para miembros."),
     (
         r"Sign in to confirm|not a bot|cookies",
-        "YouTube pide iniciar sesion. Proba con --cookies-from-browser (ver README).",
+        "YouTube pide iniciar sesión para este video y DownVideo no baja videos con login.",
     ),
     (
         r"Video unavailable|video is unavailable|has been removed|does not exist|404",
-        "El video no existe o fue borrado. Revisa el link.",
+        "El video no existe o fue borrado. Revisá el link.",
     ),
-    (r"not available in your country|geo", "El video esta bloqueado en tu pais."),
+    (r"not available in your country|geo", "El video está bloqueado en tu país."),
     (
         r"Unsupported URL",
-        "yt-dlp no reconoce ese sitio. Si es un embed, pasa el link del reproductor y el referer.",
+        "yt-dlp no reconoce ese sitio. Si es un embed, pasá el link del reproductor y el referer.",
     ),
     (
         r"HTTP Error 403",
-        "El sitio rechazo la descarga (403). Si es un embed privado, "
-        "pasa referer con el dominio del curso.",
+        "El sitio rechazó la descarga (403). Si es un embed privado, "
+        "pasá referer con el dominio del curso.",
     ),
     (
         r"JavaScript runtime|n challenge|nsig",
-        "Falta o fallo el runtime de JavaScript (deno) que YouTube exige. Corre: downvideo doctor.",
+        "Falta o falló el runtime de JavaScript (deno) que YouTube exige. Corré: downvideo doctor.",
     ),
 ]
 
@@ -246,8 +246,8 @@ def explain_ytdlp_error(lines: list) -> str:
         if re.search(pat, raw, re.I):
             return f"{hint} (yt-dlp: {raw[:200]})"
     return (
-        f"yt-dlp fallo: {raw[:300]}. Si pasa con todos los links, "
-        "actualiza yt-dlp: downvideo update"
+        f"yt-dlp falló: {raw[:300]}. Si pasa con todos los links, "
+        "actualizá yt-dlp: downvideo update"
     )
 
 

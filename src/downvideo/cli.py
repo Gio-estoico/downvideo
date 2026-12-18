@@ -42,7 +42,7 @@ def cmd_get(args, out: Out) -> int:
 
         urls = [interactive.ask_link(out)]
         if not urls[0]:
-            return out.error("no pegaste ningun link", EXIT_USAGE)
+            return out.error("no pegaste ningún link", EXIT_USAGE)
         link = interactive.ask_choices(args, out, urls[0])
     if args.name and len(urls) > 1:
         return out.error("--name sirve para un solo link", EXIT_USAGE)
@@ -101,10 +101,10 @@ def _summary(result: dict) -> list:
         f"[green]Listo[/green] en {result['segundos_total']:.0f} s "
         f"({mmss(detail['duracion_seg'])} de video, {detail['dispositivo']})",
         f"  Carpeta:       {escape(short(result['carpeta']))}",
-        f"  Transcripcion: {name(result['transcripcion'])}",
+        f"  Transcripción: {name(result['transcripcion'])}",
     ]
     if result.get("subtitulos"):
-        lines.append(f"  Subtitulos:    {name(result['subtitulos'])}")
+        lines.append(f"  Subtítulos:    {name(result['subtitulos'])}")
     if result.get("subtitulos_es"):
         lines.append(f"  En español:    {name(result['subtitulos_es'])}")
     if result.get("aviso"):
@@ -136,7 +136,7 @@ def cmd_folder(args, out: Out) -> int:
         return out.error(f"no existe la carpeta: {root}", EXIT_USAGE)
     todo = pipeline.pending(str(root), not args.no_recursive)
     if not todo:
-        out.done({"procesados": 0}, ["Nada pendiente: todo tiene transcripcion."])
+        out.done({"procesados": 0}, ["Nada pendiente: todo tiene transcripción."])
         return EXIT_OK
     out.say(f"{len(todo)} archivos pendientes")
     fmt = pipeline.check_format(args.format)
@@ -164,7 +164,7 @@ def cmd_info(args, out: Out) -> int:
     info = pipeline.video_info(args.url, args.referer)
     lines = [
         f"[bold]{info['titulo']}[/bold]",
-        f"  Duracion: {mmss(info['duracion_seg'])} · Canal: {info['canal']}"
+        f"  Duración: {mmss(info['duracion_seg'])} · Canal: {info['canal']}"
         f" · Sitio: {info['sitio']}",
     ]
     lines += [f"  {mmss(c['inicio'])}  {c['titulo']}" for c in info["capitulos"]]
@@ -310,7 +310,7 @@ def build_parser() -> argparse.ArgumentParser:
         '  downvideo get https://youtu.be/XXXX -n "Curso Python" --audio-only\n'
         "  downvideo info https://youtu.be/XXXX --json\n"
         "  downvideo guide        instrucciones para agentes de IA\n"
-        "\nExit codes: 0 ok, 1 error, 2 uso, 3 descarga, 4 transcripcion, 130 cancelado",
+        "\nExit codes: 0 ok, 1 error, 2 uso, 3 descarga, 4 transcripción, 130 cancelado",
     )
     parser.add_argument("--version", action="version", version=f"downvideo {__version__}")
     sub = parser.add_subparsers(dest="cmd", metavar="COMANDO")
@@ -320,17 +320,17 @@ def build_parser() -> argparse.ArgumentParser:
         added.set_defaults(handler=handler)
         return added
 
-    get = command("get", cmd_get, "bajar y transcribir uno o mas links (default)", (common, tr))
+    get = command("get", cmd_get, "bajar y transcribir uno o más links (default)", (common, tr))
     get.add_argument("urls", nargs="*", help="links o IDs de YouTube/Vimeo")
     get.add_argument(
-        "-n", "--name", default="", help="nombre de la carpeta (default: titulo del video)"
+        "-n", "--name", default="", help="nombre de la carpeta (default: título del video)"
     )
     get.add_argument("-d", "--dir", default="", help="carpeta base (default: DOWNVIDEO_DIR)")
     get.add_argument(
         "-a", "--audio-only", action="store_true", help="no guardar el video, solo audio"
     )
     get.add_argument(
-        "--quality", type=int, default=0, help="altura maxima, ej. 720 (default: mejor)"
+        "--quality", type=int, default=0, help="altura máxima, ej. 720 (default: mejor)"
     )
     get.add_argument(
         "--container",
@@ -345,7 +345,7 @@ def build_parser() -> argparse.ArgumentParser:
         const="original",
         default="",
         choices=["original", "es"],
-        help="ademas, un .srt; 'es' lo traduce del ingles",
+        help="además, un .srt; 'es' lo traduce del inglés",
     )
     get.add_argument("--referer", default="", help="para embeds privados de plataformas de cursos")
 
@@ -357,20 +357,20 @@ def build_parser() -> argparse.ArgumentParser:
     folder.add_argument("path")
     folder.add_argument("--no-recursive", action="store_true")
 
-    info = command("info", cmd_info, "titulo, duracion y capitulos sin descargar")
+    info = command("info", cmd_info, "título, duración y capítulos sin descargar")
     info.add_argument("url")
     info.add_argument("--referer", default="")
 
-    read = command("read", cmd_read, "leer una transcripcion (archivo o carpeta)")
+    read = command("read", cmd_read, "leer una transcripción (archivo o carpeta)")
     read.add_argument("path")
-    read.add_argument("--start", type=int, default=0, help="desde este caracter")
-    read.add_argument("--max", type=int, default=0, help="como maximo N caracteres")
+    read.add_argument("--start", type=int, default=0, help="desde este carácter")
+    read.add_argument("--max", type=int, default=0, help="como máximo N caracteres")
 
     command("doctor", cmd_doctor, "revisar GPU, modelo, ffmpeg, yt-dlp, deno")
-    command("model", cmd_model, "bajar el modelo de transcripcion")
+    command("model", cmd_model, "bajar el modelo de transcripción")
     command("update", cmd_update, "actualizar yt-dlp")
-    command("guide", cmd_guide, "guia completa para agentes de IA")
-    settings = command("config", cmd_config, "ver o cambiar la configuracion")
+    command("guide", cmd_guide, "guía completa para agentes de IA")
+    settings = command("config", cmd_config, "ver o cambiar la configuración")
     settings.add_argument("action", nargs="?", default="", help="set")
     settings.add_argument("key", nargs="?", default="", help="carpeta | idioma | modelo")
     settings.add_argument("value", nargs="?", default="")
@@ -411,7 +411,7 @@ def main(argv=None) -> int:
     except SystemExit as e:  # argparse exits with 0 for --help/--version, 2 for bad usage
         wants_json = "--json" in raw or (not sys.stdout.isatty() and "--human" not in raw)
         if e.code and wants_json:
-            Out(True).error("argumentos invalidos (ver downvideo --help)", EXIT_USAGE)
+            Out(True).error("argumentos inválidos (ver downvideo --help)", EXIT_USAGE)
         return e.code or 0
     if parsed.cmd == "mcp":
         return parsed.handler(parsed, None)

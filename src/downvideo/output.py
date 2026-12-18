@@ -3,14 +3,14 @@
 import json
 
 STAGE_LABEL = {
-    "scan": "Buscando el video en la pagina",
+    "scan": "Buscando el video en la página",
     "download": "Descargando",
     "audio": "Extrayendo audio",
     "model": "Cargando modelo",
     "model_download": "Bajando modelo (~700 MB, 1.a vez)",
     "transcribe": "Transcribiendo",
     "translator_download": "Bajando traductor (~120 MB, 1.a vez)",
-    "translate": "Traduciendo subtitulos",
+    "translate": "Traduciendo subtítulos",
 }
 
 

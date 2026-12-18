@@ -29,10 +29,10 @@ def report() -> dict:
     if data["dispositivo"] != "cuda":
         warnings.append(
             "Corre en CPU: anda, pero un video de 1 h tarda varios minutos. "
-            "Con GPU NVIDIA, reinstala con el extra gpu (ver README)."
+            "Con GPU NVIDIA, reinstalá con el extra gpu (ver README)."
         )
     if not data["modelo_descargado"]:
-        warnings.append("El modelo todavia no se bajo (~700 MB). Corre: downvideo model")
+        warnings.append("El modelo todavía no se bajó (~700 MB). Corré: downvideo model")
     if data["deno"] == "no encontrado":
         warnings.append("Falta deno: YouTube puede fallar.")
     if data["ffmpeg"].startswith("FALTA"):

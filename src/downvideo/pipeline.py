@@ -38,7 +38,7 @@ def out_path(src: str, fmt: str, name_as_folder: bool = False) -> str:
 def check_format(fmt: str) -> str:
     f = (fmt or "txt").lower().lstrip(".")
     if f not in FORMATS:
-        raise DownVideoError(f"formato invalido: {fmt} (usa: {', '.join(FORMATS)})", EXIT_USAGE)
+        raise DownVideoError(f"formato inválido: {fmt} (usa: {', '.join(FORMATS)})", EXIT_USAGE)
     return f
 
 
@@ -46,7 +46,7 @@ def check_writable(path) -> None:
     d = protected_root(path)
     if d:
         raise DownVideoError(
-            f"carpeta protegida ({d}): no escribo ahi (DOWNVIDEO_PROTECTED).", EXIT_USAGE
+            f"carpeta protegida ({d}): no escribo ahí (DOWNVIDEO_PROTECTED).", EXIT_USAGE
         )
 
 
@@ -162,7 +162,7 @@ def resolve_link(url: str, referer: str = "", on_event=lambda e: None, choose=No
         if choose:
             i = choose(cands)
     on_event(
-        {"event": "log", "topic": "found", "text": f"video encontrado en la pagina: {cands[i]}"}
+        {"event": "log", "topic": "found", "text": f"video encontrado en la página: {cands[i]}"}
     )
     return cands[i], referer or link
 
@@ -199,7 +199,7 @@ def process_link(
     page = media.normalize_url(url)
     if container and container not in options.CONTAINERS:
         raise DownVideoError(
-            f"contenedor invalido: {container} (usa: {', '.join(options.CONTAINERS)})", EXIT_USAGE
+            f"contenedor inválido: {container} (usa: {', '.join(options.CONTAINERS)})", EXIT_USAGE
         )
     if resolved:
         link = resolved
@@ -229,7 +229,7 @@ def process_link(
         raise DownVideoError(str(e), EXIT_DOWNLOAD) from e
     if not dl["media"]:
         raise DownVideoError(
-            "la descarga no dejo un archivo de audio o video reconocible", EXIT_DOWNLOAD
+            "la descarga no dejó un archivo de audio o video reconocible", EXIT_DOWNLOAD
         )
     src = dl["media"][0]
     options.save_speed(Path(src).stat().st_size, time.time() - started[0])

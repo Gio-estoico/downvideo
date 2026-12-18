@@ -1,17 +1,19 @@
 # DownVideo
 
-Convertí cualquier video de internet en una carpeta de estudio: el video, su transcripción con marcas de tiempo y apuntes en Markdown escritos por Claude.
+Convertí cualquier video de internet en una carpeta de estudio: el video, su transcripción con marcas de tiempo, subtítulos y apuntes en Markdown escritos por tu IA.
 
-Todo corre en tu máquina. La transcripción usa **NVIDIA Parakeet TDT 0.6B v3** (vía [onnx-asr](https://github.com/istupakov/onnx-asr)): en GPU NVIDIA un video de una hora se transcribe en uno o dos minutos; sin GPU anda en CPU, más lento.
+La transcripción y la traducción corren en tu máquina. La transcripción usa **NVIDIA Parakeet TDT 0.6B v3** (vía [onnx-asr](https://github.com/istupakov/onnx-asr)): en GPU NVIDIA un video de una hora se transcribe en uno o dos minutos; sin GPU anda en CPU, más lento.
 
 *English summary at the bottom.*
 
 ```
 DownVideo/
 └── Curso de Python/
-    ├── Clase 1 - Intro [abc123].mp4   el video
-    ├── Curso de Python.txt             la transcripción ([MM:SS] por línea)
-    └── Curso de Python.md              los apuntes
+    ├── Clase 1 - Intro [abc123].mp4      el video
+    ├── Clase 1 - Intro [abc123].en.srt   subtítulos originales (opcional)
+    ├── Clase 1 - Intro [abc123].es.srt   subtítulos en español (opcional)
+    ├── Curso de Python.txt               la transcripción ([MM:SS] por línea)
+    └── Curso de Python.md                los apuntes
 ```
 
 ## Instalación como comando de consola
@@ -25,27 +27,52 @@ downvideo model     # baja el modelo (~700 MB, una vez)
 downvideo doctor    # revisa que todo esté bien
 ```
 
-## Uso desde la consola
+## Consola interactiva
+
+Escribí `downvideo` sin nada más:
+
+1. La primera vez te pregunta **en qué carpeta guardar** y la recuerda.
+2. Pegás el link del video, o el de una página pública que lo tenga adentro.
+3. Elegís **calidad** (con tamaño y tiempo estimado) o solo audio.
+4. Elegís **formato** (MP4, MKV, o WEBM si el video ya viene así) y **con o sin audio**.
+5. Elegís **subtítulos**: no, en el idioma del video, o en español.
+6. Ponés el nombre de la carpeta. Enter en cada pregunta usa la opción por defecto.
+
+El tiempo estimado se calcula con la velocidad de tu descarga anterior, así que aparece desde la segunda.
+
+En la pregunta del link, escribí `c` para abrir la **configuración**: carpeta, idioma y modelo de transcripción.
+
+## Uso con comandos
 
 ```
-downvideo https://youtu.be/XXXX                 baja, transcribe y crea la carpeta con el título
-downvideo                                       modo interactivo: te pide el link
-downvideo get <link> -n "Curso Python" -a       nombre de carpeta, solo audio
-downvideo info <link>                           título, duración y capítulos sin bajar nada
-downvideo file clase.mp4                        transcribir un archivo local
-downvideo folder "Mis clases"                   transcribir todo lo pendiente de una carpeta
-downvideo read "Curso Python"                   mostrar la transcripción
-downvideo update                                actualizar yt-dlp si YouTube falla
+downvideo https://youtu.be/XXXX                   baja, transcribe y crea la carpeta con el título
+downvideo get <link> -n "Curso Python" -a         nombre de carpeta, solo audio
+downvideo get <link> --quality 720                calidad máxima
+downvideo get <link> --container mkv --mute       formato MKV, video sin audio
+downvideo get <link> --subtitles                  subtítulos en el idioma del video
+downvideo get <link> --subtitles es               además, traducidos al español
+downvideo info <link>                             título, duración y capítulos sin bajar nada
+downvideo file clase.mp4 -f srt                   transcribir un archivo local a subtítulos
+downvideo folder "Mis clases"                     transcribir todo lo pendiente de una carpeta
+downvideo read "Curso Python"                     mostrar la transcripción
+downvideo config set carpeta "D:\Videos"          guardar un ajuste (carpeta, idioma o modelo)
+downvideo update                                  actualizar yt-dlp si YouTube falla
 ```
 
-### Con cualquier agente de IA
+## Subtítulos y traducción
+
+- Los subtítulos (`.srt`) llevan el mismo nombre que el video, así VLC y otros reproductores los cargan solos.
+- La traducción es **solo de inglés a español**, con [opus-mt-en-es](https://huggingface.co/Helsinki-NLP/opus-mt-en-es) (Apache 2.0, conversión ONNX de [Xenova](https://huggingface.co/Xenova/opus-mt-en-es)). Baja unos 120 MB la primera vez y después funciona sin internet.
+- Corre en CPU, así que en videos largos tarda varios minutos.
+- Es traducción automática: conviene revisarla antes de publicar.
+
+## Con cualquier agente de IA
 
 DownVideo está pensado para que lo maneje una IA desde la terminal (Claude Code, Codex, Gemini CLI, Cursor…):
 
 - Cuando la salida no va a una terminal (o con `--json`), imprime **JSON Lines**: un evento por línea, con `done` o `error` al final.
-- Los códigos de salida son fijos: 0 ok, 2 uso, 3 descarga, 4 transcripción.
+- Los códigos de salida son fijos: 0 ok, 1 error, 2 uso, 3 descarga, 4 transcripción, 130 cancelado.
 - `downvideo guide` le explica al agente el flujo completo y el formato de apuntes.
-- `AGENTS.md` en la raíz del repo, para agentes que trabajan sobre el código.
 - `downvideo mcp` levanta el servidor MCP para clientes que lo prefieran.
 
 Decile a tu agente: *"corré `downvideo guide` y después haceme apuntes de este video: <link>"*.
@@ -60,43 +87,50 @@ Necesitás [uv](https://docs.astral.sh/uv/getting-started/installation/) instala
 /downvideo:setup
 ```
 
-`setup` crea el entorno de Python, detecta si tenés GPU NVIDIA y baja el modelo (~700 MB, una sola vez). Después reiniciá Claude Code.
-
-## Uso
-
-Pegale un link a Claude:
+`setup` crea el entorno de Python, detecta si tenés GPU NVIDIA y baja el modelo (~700 MB, una sola vez). Después reiniciá Claude Code y pegale un link a Claude:
 
 > metelo en DownVideo: https://www.youtube.com/watch?v=...
 
 Claude te propone un nombre de carpeta, baja el video, te muestra el título para que confirmes que es el correcto, transcribe y escribe los apuntes. Si dejás PDF, Excel o Word en la carpeta, los integra.
 
-Funciona con todo lo que soporta [yt-dlp](https://github.com/yt-dlp/yt-dlp): YouTube, Vimeo, Loom, Google Drive, X, y miles de sitios más.
+Funciona con lo que soporta [yt-dlp](https://github.com/yt-dlp/yt-dlp): YouTube, Vimeo, Loom, Google Drive, X y muchos sitios más.
 
-## Configuración (opcional)
+## Configuración
 
-Variables de entorno:
+La consola guarda carpeta, idioma y modelo (`c` en la consola o `downvideo config set`). Las variables de entorno tienen prioridad sobre lo guardado:
 
-| Variable | Qué hace | Default |
+| Variable | Qué hace | Por defecto |
 |---|---|---|
 | `DOWNVIDEO_DIR` | carpeta base de los videos | `~/Documents/DownVideo` |
 | `DOWNVIDEO_MODEL` | modelo de onnx-asr | `nemo-parakeet-tdt-0.6b-v3` |
 | `DOWNVIDEO_PROTECTED` | carpetas donde nunca escribe (separadas por `;`) | ninguna |
 | `DOWNVIDEO_FFMPEG` | ruta a ffmpeg | el del PATH o el incluido |
+| `DOWNVIDEO_SETTINGS` | archivo de ajustes guardados | la carpeta de datos de tu usuario |
 
 ## Problemas comunes
 
-Corré el diagnóstico: `/downvideo:setup doctor`, o desde la carpeta del plugin `uv run downvideo doctor`.
+Corré el diagnóstico: `downvideo doctor` (en Claude Code, `/downvideo:setup doctor`).
 
-- **YouTube empieza a fallar con todos los links:** YouTube cambia seguido y yt-dlp se actualiza para seguirlo. Corré `uv run downvideo update`.
-- **Corre en CPU teniendo NVIDIA:** reinstalá con `scripts/install.ps1 -Gpu` (o `install.sh --gpu`) y actualizá el driver de la placa.
+- **YouTube empieza a fallar con todos los links:** YouTube cambia seguido y yt-dlp se actualiza para seguirlo. Corré `downvideo update`.
+- **Corre en CPU teniendo NVIDIA:** reinstalá con el extra `gpu` y actualizá el driver de la placa.
 - **Tengo el link de la página, no del video:** pegalo igual. DownVideo busca el video que la página tiene adentro (YouTube, Vimeo, Wistia, Loom, Panda, Bunny o .mp4/.m3u8 directo). Si hay varios, te deja elegir.
-- **Video privado de una plataforma de cursos:** pedile a Claude que reintente con el `referer` del sitio. Si la página pide login, no se puede leer: copiá el link del reproductor.
-- **Idiomas:** Parakeet v3 cubre 25 idiomas europeos (español, inglés, portugués, francés, alemán, italiano, ruso, etc.). Para otros, configurá un modelo Whisper: `DOWNVIDEO_MODEL=onnx-community/whisper-large-v3-turbo`.
+- **Video privado de una plataforma de cursos:** reintentá con `--referer` y el dominio del sitio. Si la página pide login, no se puede leer: copiá el link del reproductor.
+- **Idiomas:** Parakeet v3 cubre 25 idiomas europeos (español, inglés, portugués, francés, alemán, italiano, ruso, etc.). Para otros, elegí Whisper en la configuración.
+
+## Desarrollo
+
+```
+uv sync --extra gpu        # o --extra cpu
+uv run pytest              # pruebas sin internet ni modelos
+uv run ruff check src tests
+```
+
+La estructura del código está descripta en [AGENTS.md](AGENTS.md).
 
 ## Probado en
 
 - Windows 11 + NVIDIA RTX (CUDA vía los paquetes `nvidia-*` de pip, no hace falta instalar CUDA aparte).
-- CPU: funciona en Windows, macOS y Linux; más lento.
+- CPU: pensado para Windows, macOS y Linux; más lento.
 
 ## Uso legal
 
@@ -106,8 +140,8 @@ Descargá solo contenido que tengas derecho a descargar. Respetá los términos 
 
 ## English
 
-DownVideo is a Claude Code plugin + MCP server that downloads a video (yt-dlp), transcribes it locally with NVIDIA Parakeet v3 (GPU or CPU) and lets Claude write structured study notes.
+DownVideo is a CLI, MCP server and Claude Code plugin that downloads a video (yt-dlp), transcribes it locally with NVIDIA Parakeet v3 (GPU or CPU), writes subtitles (with optional offline English to Spanish translation) and lets your AI agent write structured study notes.
 
-Install: `/plugin marketplace add Gio-estoico/downvideo`, `/plugin install downvideo@downvideo`, then `/downvideo:setup` and restart Claude Code. Requires [uv](https://docs.astral.sh/uv/). Then paste a link and ask Claude for notes.
+CLI: `uv tool install "downvideo[gpu] @ git+https://github.com/Gio-estoico/downvideo"`, then run `downvideo`. Claude Code: `/plugin marketplace add Gio-estoico/downvideo`, `/plugin install downvideo@downvideo`, then `/downvideo:setup`. Requires [uv](https://docs.astral.sh/uv/).
 
 MIT license.

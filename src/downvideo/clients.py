@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+from datetime import datetime
 from pathlib import Path
 
 CONFIG_NAME = "claude_desktop_config.json"
@@ -62,7 +63,8 @@ def register(config: Path) -> Path | None:
                 raise ValueError(f"{config} no es un JSON válido (línea {e.lineno}).") from e
         if not isinstance(data, dict):
             raise ValueError(f"{config} no tiene el formato esperado.")
-        backup = config.with_name(f"{config.name}.antes-de-downvideo")
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        backup = config.with_name(f"{config.name}.antes-de-downvideo-{stamp}")
         shutil.copy2(config, backup)
     data.setdefault("mcpServers", {})["downvideo"] = server_entry()
     config.parent.mkdir(parents=True, exist_ok=True)

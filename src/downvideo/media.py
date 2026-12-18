@@ -144,6 +144,9 @@ def find_embeds(page_url: str, timeout: int = 15) -> list:
 def _ytdlp_base(referer: str) -> list:
     """yt-dlp invocation shared by downloads and metadata lookups."""
     cmd = [sys.executable, "-m", "yt_dlp", "--no-update", "--no-playlist"]
+    # Without this, piped output uses the Windows code page and drops characters
+    # from titles and file paths.
+    cmd += ["--encoding", "utf-8"]
     deno = deno_exe()
     if deno:
         cmd += ["--js-runtimes", f"deno:{deno}"]
@@ -284,10 +287,11 @@ def run_ytdlp(cmd: list, dest: Path, on_line, cancelled) -> dict:
             raise Cancelled
     rc = p.wait()
     media = [f for f in files if os.path.isfile(f) and f.lower().endswith(MEDIA_EXT)]
-    if rc != 0 and not media:
-        raise RuntimeError(explain_ytdlp_error(tail))
-    folder = str(Path(media[0]).parent) if media else str(dest)
-    return {"media": media, "carpeta": folder}
+    if not media:
+        if rc != 0:
+            raise RuntimeError(explain_ytdlp_error(tail))
+        raise RuntimeError("la descarga no dejó un archivo de audio o video reconocible")
+    return {"media": media, "carpeta": str(Path(media[0]).parent)}
 
 
 def _ffmpeg(args: list, failure: str) -> None:

@@ -92,6 +92,8 @@ Después de conectar, cerrá Claude Desktop del todo (ícono junto al reloj, **S
 
 > ¿Qué videos ya tengo transcriptos? Resumime el último.
 
+En reposo el servidor ocupa poca memoria (unos 80 MB en Windows): los modelos se cargan en un proceso aparte mientras transcribe y se liberan al terminar. La conexión vale para todos los chats de la app.
+
 La IA puede consultar un video antes de bajarlo, elegir calidad y subtítulos, seguir el progreso, leer la transcripción y guardar los apuntes en la carpeta del video.
 
 ## Instalación como plugin de Claude Code

@@ -4,19 +4,16 @@ Transcribing takes minutes, so every heavy tool starts a background job and
 returns a job_id at once. Follow it with job_estado(job_id).
 """
 
-import contextlib
-import importlib
 import threading
 import time
 import uuid
-from pathlib import Path
 
 import anyio
 from mcp.server.fastmcp import FastMCP
 
-from . import doctor, engine, media, options, pipeline
+from . import media, options, pipeline, worker
 from .config import base_dir, resolve
-from .errors import DownVideoError
+from .errors import Cancelled, DownVideoError
 
 INSTRUCTIONS = """DownVideo downloads a video and transcribes it on this computer.
 
@@ -38,6 +35,7 @@ mcp = FastMCP("downvideo", instructions=INSTRUCTIONS)
 
 _jobs: dict = {}
 _jobs_lock = threading.Lock()
+_gpu_lock = threading.Lock()  # one transcription at a time: two models may not fit
 
 
 def _new_job(kind: str, detail: str) -> str:
@@ -111,13 +109,26 @@ def _err(e: Exception) -> dict:
     return {"error": str(e)}
 
 
+def _transcribe(jid: str, task: str, args: dict):
+    """Run a transcription worker, waiting for its turn."""
+    _upd(jid, etapa="en cola")
+    while not _gpu_lock.acquire(timeout=0.5):
+        if _cancelled(jid):
+            raise Cancelled
+    try:
+        return worker.run(task, args, _events(jid), lambda: _cancelled(jid))
+    finally:
+        _gpu_lock.release()
+
+
 @mcp.tool()
-def info_video(url: str, referer: str = "") -> dict:
+async def info_video(url: str, referer: str = "") -> dict:
     """Title, duration, channel and chapters of a video WITHOUT downloading it (a few seconds).
     Useful to confirm the right video, warn about long ones or suggest a folder name."""
+    args = {"url": url, "referer": referer}
     try:
-        return pipeline.video_info(url, referer)
-    except DownVideoError as e:
+        return await anyio.to_thread.run_sync(worker.run, "info", args)
+    except RuntimeError as e:
         return _err(e)
 
 
@@ -167,25 +178,21 @@ def transcribir_link(
         return {"error": f"contenedor inválido: {contenedor}"}
     link = media.normalize_url(url)
     jid = _new_job("link", link)
-    _run_bg(
-        jid,
-        lambda: pipeline.process_link(
-            link,
-            folder=carpeta,
-            language=idioma,
-            fmt=formato,
-            model=modelo,
-            keep_video=guardar_video,
-            referer=referer,
-            name_as_folder=nombrar_como_carpeta,
-            on_event=_events(jid),
-            cancelled=lambda: _cancelled(jid),
-            subtitles=subtitulos,
-            quality=calidad,
-            container=contenedor,
-            audio=not sin_audio,
-        ),
-    )
+    args = {
+        "url": link,
+        "folder": carpeta,
+        "language": idioma,
+        "fmt": formato,
+        "model": modelo,
+        "keep_video": guardar_video,
+        "referer": referer,
+        "name_as_folder": nombrar_como_carpeta,
+        "subtitles": subtitulos,
+        "quality": calidad,
+        "container": contenedor,
+        "audio": not sin_audio,
+    }
+    _run_bg(jid, lambda: _transcribe(jid, "link", args))
     return {"job_id": jid, "url": link}
 
 
@@ -208,12 +215,8 @@ def transcribir_archivo(
     except DownVideoError as e:
         return _err(e)
     jid = _new_job("archivo", src.name)
-    _run_bg(
-        jid,
-        lambda: pipeline.transcribe_file(
-            str(src), out, fmt, idioma, modelo, _events(jid), lambda: _cancelled(jid)
-        ),
-    )
+    args = {"files": [(str(src), out)], "fmt": fmt, "language": idioma, "model": modelo}
+    _run_bg(jid, lambda: _transcribe(jid, "files", args)[0])
     return {"job_id": jid, "media": str(src), "salida": out}
 
 
@@ -240,23 +243,11 @@ def transcribir_carpeta(
         return {"error": "no hay archivos pendientes en esa carpeta"}
     jid = _new_job("lote", f"{len(todo)} archivos en {root.name}")
 
+    files = [(v, pipeline.out_path(v, fmt, nombrar_como_carpeta)) for v in todo]
+    args = {"files": files, "fmt": fmt, "language": idioma, "model": modelo}
+
     def work():
-        done = []
-        for i, v in enumerate(todo, 1):
-            if _cancelled(jid):
-                break
-            _upd(jid, log_add=f"[{i}/{len(todo)}] {Path(v).name}")
-            done.append(
-                pipeline.transcribe_file(
-                    v,
-                    pipeline.out_path(v, fmt, nombrar_como_carpeta),
-                    fmt,
-                    idioma,
-                    modelo,
-                    _events(jid),
-                    lambda: _cancelled(jid),
-                )
-            )
+        done = _transcribe(jid, "files", args)
         return {"procesados": len(done), "detalle": done}
 
     _run_bg(jid, work)
@@ -420,26 +411,15 @@ def apuntes_de_video(url: str) -> str:
 
 
 @mcp.tool()
-def diagnostico() -> dict:
+async def diagnostico() -> dict:
     """Health check: device (cuda/cpu), model, folders, ffmpeg, yt-dlp, deno."""
-    return doctor.report()
-
-
-def _preload_native_libraries() -> None:
-    """Import the native extensions before the server starts reading stdin.
-
-    On Windows, loading some of them (numpy, onnxruntime) while another thread is
-    blocked reading the stdin pipe deadlocks the process.
-    """
-    for name in ("numpy", "soundfile", "sentencepiece", "huggingface_hub", "onnx_asr"):
-        with contextlib.suppress(Exception):
-            importlib.import_module(name)
-    with contextlib.suppress(Exception):
-        engine.device()  # imports onnxruntime and loads the CUDA libraries
+    try:
+        return await anyio.to_thread.run_sync(worker.run, "doctor")
+    except RuntimeError as e:
+        return _err(e)
 
 
 def main():
-    _preload_native_libraries()
     mcp.run()
 
 

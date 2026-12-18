@@ -1,11 +1,27 @@
 """Offline tests: no network, no models, synthetic data only."""
 
 import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from downvideo import cli, clients, config, engine, media, options, pipeline, server, translate
+from downvideo import (
+    cli,
+    clients,
+    config,
+    engine,
+    media,
+    options,
+    pipeline,
+    server,
+    translate,
+    worker,
+)
+from downvideo.errors import Cancelled
 
 
 @pytest.fixture(autouse=True)
@@ -272,3 +288,49 @@ def test_read_tool_rejects_other_files(tmp_path):
     secret = tmp_path / "secret.env"
     secret.write_text("x", "utf-8")
     assert "error" in server.leer_transcripcion(str(secret))
+
+
+def test_server_stays_light():
+    code = (
+        "import sys; from downvideo import server;"
+        "server.listar_biblioteca(); server.jobs_listar();"
+        "heavy = {'numpy', 'onnxruntime', 'onnx_asr', 'soundfile', 'sentencepiece', 'yt_dlp'};"
+        "print(sorted(heavy & set(sys.modules)))"
+    )
+    env = {**os.environ, "PYTHONPATH": str(Path(server.__file__).parents[1])}
+    out = subprocess.run(
+        [sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True
+    )
+    assert out.stdout.strip() == "[]"
+
+
+def test_worker_reports_errors(tmp_path, monkeypatch):
+    monkeypatch.setenv("PYTHONPATH", str(Path(server.__file__).parents[1]))
+    files = [(str(tmp_path / "missing.mp4"), str(tmp_path / "out.txt"))]
+    with pytest.raises(RuntimeError, match="missing"):
+        worker.run("files", {"files": files})
+
+
+def test_worker_can_be_cancelled(monkeypatch):
+    monkeypatch.setenv("PYTHONPATH", str(Path(server.__file__).parents[1]))
+    with pytest.raises(Cancelled):
+        worker.run("doctor", cancelled=lambda: True)
+
+
+def test_second_register_keeps_first_backup(tmp_path):
+    config_file = tmp_path / "claude_desktop_config.json"
+    config_file.write_text('{"keep": 1}', "utf-8")
+    first = clients.register(config_file)
+    assert clients.register(config_file) != first
+    assert json.loads(first.read_text("utf-8")) == {"keep": 1}
+
+
+def test_ytdlp_output_is_utf8():
+    cmd = media._ytdlp_base("")
+    assert cmd[cmd.index("--encoding") + 1] == "utf-8"
+
+
+def test_download_without_media_is_an_error(tmp_path):
+    cmd = [sys.executable, "-c", "print('nada')"]
+    with pytest.raises(RuntimeError, match="no dejó un archivo"):
+        media.run_ytdlp(cmd, tmp_path, lambda kind, text: None, lambda: False)

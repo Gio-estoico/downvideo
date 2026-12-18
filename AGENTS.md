@@ -16,7 +16,7 @@ When piped, output is JSON Lines. The last line is always `done` or `error`. Exi
 - Layout:
   - `src/downvideo/pipeline.py` does the work and reports events.
   - `cli.py` parses arguments and runs commands; `output.py` renders JSON Lines or Rich output; `interactive.py` is the question-driven console.
-  - `server.py` is the MCP layer, with background jobs; `clients.py` registers it in AI clients. Child processes must use `stdin=DEVNULL` and native libraries must be imported before the server starts, or the stdio session hangs.
+  - `server.py` is the MCP layer, with background jobs; `clients.py` registers it in AI clients. The server must not import numpy, onnxruntime or the models: heavy work goes through `worker.py` in a child process (memory, and a Windows deadlock over stdio). Child processes must not inherit stdin.
   - `engine.py` handles onnx-asr; `translate.py` the English to Spanish subtitles.
   - `media.py` handles yt-dlp and ffmpeg; `options.py` the download choices and time estimate.
   - `config.py`, `errors.py`, `doctor.py` and `banner.py` hold settings, exit codes, the health check and the logo.

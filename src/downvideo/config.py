@@ -10,11 +10,14 @@ DOWNVIDEO_PROTECTED  folders the server must never write into, separated by ';'
                      (default: none)
 DOWNVIDEO_FFMPEG     path to ffmpeg.exe (default: PATH, then the bundled one)
 """
+
 import json
 import os
 from pathlib import Path
 
 HOME = Path.home()
+PARAKEET = "nemo-parakeet-tdt-0.6b-v3"
+WHISPER = "onnx-community/whisper-large-v3-turbo"
 
 
 def _default_dir() -> Path:
@@ -22,11 +25,8 @@ def _default_dir() -> Path:
     return (docs if docs.is_dir() else HOME) / "DownVideo"
 
 
-PARAKEET = "nemo-parakeet-tdt-0.6b-v3"
-WHISPER = "onnx-community/whisper-large-v3-turbo"
-
-
 def settings_file() -> Path:
+    """settings.json in the app-data folder, unless DOWNVIDEO_SETTINGS overrides it."""
     env = os.environ.get("DOWNVIDEO_SETTINGS")
     if env:
         return Path(env)
@@ -44,6 +44,7 @@ def settings() -> dict:
 
 
 def save_setting(key: str, value: str) -> None:
+    """Store one setting, replacing the file atomically."""
     d = settings()
     d[key] = value
     f = settings_file()
@@ -53,10 +54,12 @@ def save_setting(key: str, value: str) -> None:
     os.replace(tmp, f)
 
 
-# read on every use, so a change applies without restarting (the MCP server too)
+# The three defaults below are read on every use, so a change applies at once,
+# including in a running MCP server.
 def base_dir() -> Path:
-    return Path(os.environ.get("DOWNVIDEO_DIR") or settings().get("folder")
-                or _default_dir()).expanduser()
+    return Path(
+        os.environ.get("DOWNVIDEO_DIR") or settings().get("folder") or _default_dir()
+    ).expanduser()
 
 
 def default_model() -> str:
@@ -73,14 +76,54 @@ PROTECTED = [
     if d.strip()
 ]
 
-MEDIA_EXT = (".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".wmv", ".flv",
-             ".mp3", ".wav", ".m4a", ".flac", ".ogg", ".aac", ".opus", ".wma")
+MEDIA_EXT = (
+    ".mp4",
+    ".mkv",
+    ".webm",
+    ".mov",
+    ".avi",
+    ".m4v",
+    ".wmv",
+    ".flv",
+    ".mp3",
+    ".wav",
+    ".m4a",
+    ".flac",
+    ".ogg",
+    ".aac",
+    ".opus",
+    ".wma",
+)
 FORMATS = ("txt", "srt", "vtt", "md")
 
 # Languages Parakeet v3 handles. Outside this list, use a Whisper model.
-PARAKEET_LANGS = {"bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el",
-                  "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "sk", "sl", "es",
-                  "sv", "ru", "uk"}
+PARAKEET_LANGS = {
+    "bg",
+    "hr",
+    "cs",
+    "da",
+    "nl",
+    "en",
+    "et",
+    "fi",
+    "fr",
+    "de",
+    "el",
+    "hu",
+    "it",
+    "lv",
+    "lt",
+    "mt",
+    "pl",
+    "pt",
+    "ro",
+    "sk",
+    "sl",
+    "es",
+    "sv",
+    "ru",
+    "uk",
+}
 
 
 def short(path) -> str:
@@ -94,7 +137,7 @@ def short(path) -> str:
 
 def set_folder(text: str) -> Path:
     """Validate, create and remember the download folder. ValueError explains why not."""
-    raw = text.strip().strip("\"'")  # "Copy as path" pastes with quotes
+    raw = text.strip().strip("\"'")  # Windows "Copy as path" adds quotes
     p = Path(os.path.expandvars(raw)).expanduser()
     if not raw or not p.is_absolute():
         raise ValueError("escribí la ruta completa, por ejemplo " + short(_default_dir()))

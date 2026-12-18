@@ -3,6 +3,7 @@
 The estimate uses the speed measured on the previous download; with no history
 there is no estimate.
 """
+
 import json
 import os
 from pathlib import Path

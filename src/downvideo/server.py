@@ -3,6 +3,7 @@
 Transcribing takes minutes, so every heavy tool starts a background job and
 returns a job_id at once. Follow it with job_estado(job_id).
 """
+
 import threading
 import time
 import uuid
@@ -10,9 +11,9 @@ from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 
-from . import media, pipeline
+from . import doctor, media, pipeline
 from .config import base_dir, resolve
-from .pipeline import DownVideoError
+from .errors import DownVideoError
 
 mcp = FastMCP("downvideo")
 
@@ -23,10 +24,22 @@ _jobs_lock = threading.Lock()
 def _new_job(kind: str, detail: str) -> str:
     jid = f"{kind}-{uuid.uuid4().hex[:8]}"
     with _jobs_lock:
-        _jobs[jid] = {"id": jid, "tipo": kind, "detalle": detail, "estado": "corriendo",
-                      "etapa": "iniciando", "progreso": None, "titulo": None,
-                      "duracion_video_seg": None, "inicio": time.time(), "fin": None,
-                      "resultado": None, "error": None, "cancelar": False, "log": []}
+        _jobs[jid] = {
+            "id": jid,
+            "tipo": kind,
+            "detalle": detail,
+            "estado": "corriendo",
+            "etapa": "iniciando",
+            "progreso": None,
+            "titulo": None,
+            "duracion_video_seg": None,
+            "inicio": time.time(),
+            "fin": None,
+            "resultado": None,
+            "error": None,
+            "cancelar": False,
+            "log": [],
+        }
     return jid
 
 
@@ -58,6 +71,7 @@ def _events(jid: str):
             _upd(jid, etapa=e["stage"], progreso=e["text"])
         elif kind == "log":
             _upd(jid, log_add=e["text"])
+
     return on_event
 
 
@@ -65,10 +79,12 @@ def _run_bg(jid: str, fn):
     def wrapper():
         try:
             res = fn()
-            _upd(jid, estado="listo", resultado=res, etapa="completo", progreso=None,
-                 fin=time.time())
+            _upd(
+                jid, estado="listo", resultado=res, etapa="completo", progreso=None, fin=time.time()
+            )
         except Exception as e:  # noqa: BLE001
             _upd(jid, estado="error", error=str(e) or type(e).__name__, fin=time.time())
+
     threading.Thread(target=wrapper, daemon=True).start()
 
 
@@ -87,9 +103,17 @@ def info_video(url: str, referer: str = "") -> dict:
 
 
 @mcp.tool()
-def transcribir_link(url: str, carpeta: str = "", idioma: str = "auto",
-                     formato: str = "txt", modelo: str = "", guardar_video: bool = True, subtitulos: str = "",
-                     referer: str = "", nombrar_como_carpeta: bool = False) -> dict:
+def transcribir_link(
+    url: str,
+    carpeta: str = "",
+    idioma: str = "auto",
+    formato: str = "txt",
+    modelo: str = "",
+    guardar_video: bool = True,
+    subtitulos: str = "",
+    referer: str = "",
+    nombrar_como_carpeta: bool = False,
+) -> dict:
     """Download a video from the internet and transcribe it. Returns job_id immediately.
 
     url: any link yt-dlp supports (YouTube, Vimeo, Drive, Loom, X...) or a bare
@@ -113,16 +137,29 @@ def transcribir_link(url: str, carpeta: str = "", idioma: str = "auto",
         return _err(e)
     link = media.normalize_url(url)
     jid = _new_job("link", link)
-    _run_bg(jid, lambda: pipeline.process_link(
-        link, carpeta, idioma, formato, modelo, guardar_video, referer,
-        nombrar_como_carpeta, on_event=_events(jid), cancelled=lambda: _cancelled(jid),
-        subtitles=subtitulos))
+    _run_bg(
+        jid,
+        lambda: pipeline.process_link(
+            link,
+            folder=carpeta,
+            language=idioma,
+            fmt=formato,
+            model=modelo,
+            keep_video=guardar_video,
+            referer=referer,
+            name_as_folder=nombrar_como_carpeta,
+            on_event=_events(jid),
+            cancelled=lambda: _cancelled(jid),
+            subtitles=subtitulos,
+        ),
+    )
     return {"job_id": jid, "url": link}
 
 
 @mcp.tool()
-def transcribir_archivo(ruta: str, idioma: str = "auto", formato: str = "txt",
-                        modelo: str = "", salida: str = "") -> dict:
+def transcribir_archivo(
+    ruta: str, idioma: str = "auto", formato: str = "txt", modelo: str = "", salida: str = ""
+) -> dict:
     """Transcribe a local video or audio file. Returns job_id immediately.
 
     ruta: file path (absolute, or relative to the DownVideo base folder).
@@ -138,15 +175,24 @@ def transcribir_archivo(ruta: str, idioma: str = "auto", formato: str = "txt",
     except DownVideoError as e:
         return _err(e)
     jid = _new_job("archivo", src.name)
-    _run_bg(jid, lambda: pipeline.transcribe_file(
-        str(src), out, fmt, idioma, modelo, _events(jid), lambda: _cancelled(jid)))
+    _run_bg(
+        jid,
+        lambda: pipeline.transcribe_file(
+            str(src), out, fmt, idioma, modelo, _events(jid), lambda: _cancelled(jid)
+        ),
+    )
     return {"job_id": jid, "media": str(src), "salida": out}
 
 
 @mcp.tool()
-def transcribir_carpeta(carpeta: str, idioma: str = "auto", formato: str = "txt",
-                        modelo: str = "", recursivo: bool = True,
-                        nombrar_como_carpeta: bool = False) -> dict:
+def transcribir_carpeta(
+    carpeta: str,
+    idioma: str = "auto",
+    formato: str = "txt",
+    modelo: str = "",
+    recursivo: bool = True,
+    nombrar_como_carpeta: bool = False,
+) -> dict:
     """Transcribe every video/audio in a folder that has no transcript yet. Returns job_id."""
     root = resolve(carpeta)
     if not root.is_dir():
@@ -167,9 +213,17 @@ def transcribir_carpeta(carpeta: str, idioma: str = "auto", formato: str = "txt"
             if _cancelled(jid):
                 break
             _upd(jid, log_add=f"[{i}/{len(todo)}] {Path(v).name}")
-            done.append(pipeline.transcribe_file(
-                v, pipeline.out_path(v, fmt, nombrar_como_carpeta), fmt, idioma, modelo,
-                _events(jid), lambda: _cancelled(jid)))
+            done.append(
+                pipeline.transcribe_file(
+                    v,
+                    pipeline.out_path(v, fmt, nombrar_como_carpeta),
+                    fmt,
+                    idioma,
+                    modelo,
+                    _events(jid),
+                    lambda: _cancelled(jid),
+                )
+            )
         return {"procesados": len(done), "detalle": done}
 
     _run_bg(jid, work)
@@ -177,19 +231,25 @@ def transcribir_carpeta(carpeta: str, idioma: str = "auto", formato: str = "txt"
 
 
 @mcp.tool()
-def descargar_video(url: str, carpeta: str = "", solo_audio: bool = False,
-                    referer: str = "") -> dict:
+def descargar_video(
+    url: str, carpeta: str = "", solo_audio: bool = False, referer: str = ""
+) -> dict:
     """Download only (no transcription). Returns job_id."""
     dest = resolve(carpeta) if carpeta else base_dir()
     try:
         pipeline.check_writable(dest)
-        cmd = media.ytdlp_cmd(media.normalize_url(url), dest, referer, solo_audio,
-                              folder_from_title=not carpeta)
+        cmd = media.ytdlp_cmd(
+            media.normalize_url(url), dest, referer, solo_audio, folder_from_title=not carpeta
+        )
     except (DownVideoError, RuntimeError) as e:
         return _err(e)
     jid = _new_job("descarga", url)
-    _run_bg(jid, lambda: media.run_ytdlp(cmd, dest, pipeline._ytdlp_events(_events(jid)),
-                                         lambda: _cancelled(jid)))
+    _run_bg(
+        jid,
+        lambda: media.run_ytdlp(
+            cmd, dest, pipeline.ytdlp_events(_events(jid)), lambda: _cancelled(jid)
+        ),
+    )
     return {"job_id": jid, "url": url}
 
 
@@ -199,7 +259,10 @@ def job_estado(job_id: str) -> dict:
     with _jobs_lock:
         j = _jobs.get(job_id)
         if not j:
-            return {"error": f"job desconocido: {job_id} (los jobs se pierden si el servidor se reinicia)"}
+            return {
+                "error": f"job desconocido: {job_id} "
+                "(los jobs se pierden si el servidor se reinicia)"
+            }
         d = dict(j)
     d["transcurrido_seg"] = round((d["fin"] or time.time()) - d["inicio"], 1)
     for k in ("inicio", "fin", "cancelar"):
@@ -213,9 +276,19 @@ def job_estado(job_id: str) -> dict:
 def jobs_listar() -> dict:
     """List this server session's jobs."""
     with _jobs_lock:
-        return {"jobs": [{"id": j["id"], "tipo": j["tipo"], "titulo": j["titulo"],
-                          "estado": j["estado"], "etapa": j["etapa"],
-                          "progreso": j["progreso"]} for j in _jobs.values()]}
+        return {
+            "jobs": [
+                {
+                    "id": j["id"],
+                    "tipo": j["tipo"],
+                    "titulo": j["titulo"],
+                    "estado": j["estado"],
+                    "etapa": j["etapa"],
+                    "progreso": j["progreso"],
+                }
+                for j in _jobs.values()
+            ]
+        }
 
 
 @mcp.tool()
@@ -235,11 +308,7 @@ def leer_transcripcion(ruta: str, desde: int = 0, max_chars: int = 60000) -> dic
     p = resolve(ruta)
     if not p.is_file():
         return {"error": f"no existe: {p}"}
-    txt = p.read_text(encoding="utf-8", errors="replace")
-    chunk = txt[desde:desde + max_chars]
-    nxt = desde + len(chunk)
-    return {"ruta": str(p), "chars_total": len(txt), "desde": desde,
-            "siguiente": nxt if nxt < len(txt) else None, "texto": chunk}
+    return pipeline.read_chunk(p, desde, max_chars)
 
 
 @mcp.tool()
@@ -255,8 +324,7 @@ def listar_pendientes(carpeta: str, recursivo: bool = True) -> dict:
 @mcp.tool()
 def diagnostico() -> dict:
     """Health check: device (cuda/cpu), model, folders, ffmpeg, yt-dlp, deno."""
-    from .cli import doctor_report
-    return doctor_report()
+    return doctor.report()
 
 
 def main():

@@ -3,13 +3,21 @@
 Modern terminals get 2x2 pixels per cell (quadrant blocks); the old Windows
 console gets the half-block character (2 pixels per cell). Two colours per cell.
 """
+
 import math
 import os
 
 COLS, ROWS = 28, 14  # size in terminal cells
-SIZE = 36            # design units per side; the shapes below are measured in these
+SIZE = 36  # design units per side; the shapes below are measured in these
 TEETH = 10
 LIGHT = (-0.55, -0.83)  # light from the top-left
+
+CENTER = (SIZE - 1) / 2
+R_TIP, R_BODY, R_RING, R_HOLE = SIZE * 0.49, SIZE * 0.39, SIZE * 0.315, SIZE * 0.255
+
+# Flat tones only: with two colours per cell, gradients turn into noise.
+PLAY, HUB, BEVEL = (242, 238, 234), (34, 6, 10), (104, 10, 18)
+TOOTH_LIT, TOOTH, TOOTH_SHADE = (228, 54, 52), (190, 24, 32), (142, 14, 24)
 
 
 def _inside_play(x, y, c, s):
@@ -20,30 +28,23 @@ def _inside_play(x, y, c, s):
 
 
 def color(x: float, y: float):
-    """(r,g,b) at a point of the design grid, or None outside the gear."""
-    c = (SIZE - 1) / 2
-    R_TIP, R_BODY, R_RING, R_HOLE = SIZE * 0.49, SIZE * 0.39, SIZE * 0.315, SIZE * 0.255
-    crimson, steel = (196, 24, 32), (70, 14, 18)
-    dx, dy = x - c, y - c
+    """(r, g, b) at a point of the design grid, or None outside the gear."""
+    dx, dy = x - CENTER, y - CENTER
     r = math.hypot(dx, dy)
-    a = math.atan2(dy, dx)
-    # tooth profile: trapezoid, wider at the root
-    phase = (a * TEETH / (2 * math.pi)) % 1.0
-    dist = abs(phase - 0.5) * 2              # 0 at tooth centre, 1 between teeth
+    # Tooth profile: a trapezoid, wider at the root.
+    phase = (math.atan2(dy, dx) * TEETH / (2 * math.pi)) % 1.0
+    dist = abs(phase - 0.5) * 2  # 0 at a tooth centre, 1 between teeth
     reach = R_BODY + (R_TIP - R_BODY) * max(0.0, min(1.0, (0.58 - dist) / 0.14))
-    lam = (dx * LIGHT[0] + dy * LIGHT[1]) / r if r else 0.0   # 1 = facing the light
-    # flat tones only: gradients turn into noise with two colours per cell
+    facing = (dx * LIGHT[0] + dy * LIGHT[1]) / r if r else 0.0  # 1 = towards the light
     if r <= R_HOLE:
-        if _inside_play(x, y, c, R_HOLE * 1.45):
-            return (242, 238, 234)
-        return (34, 6, 10)
+        return PLAY if _inside_play(x, y, CENTER, R_HOLE * 1.45) else HUB
     if r <= R_RING:
-        return (104, 10, 18)
-    if r <= reach:
-        if lam > 0.4:
-            return (228, 54, 52)
-        return (190, 24, 32) if lam > -0.4 else (142, 14, 24)
-    return None
+        return BEVEL
+    if r > reach:
+        return None
+    if facing > 0.4:
+        return TOOTH_LIT
+    return TOOTH if facing > -0.4 else TOOTH_SHADE
 
 
 def _mean(colors):
@@ -59,8 +60,10 @@ def pixels(width: int, height: int, n: int = 4):
             hit = []
             for j in range(n):
                 for i in range(n):
-                    col = color((px + (i + 0.5) / n) * SIZE / width - 0.5,
-                                (py + (j + 0.5) / n) * SIZE / height - 0.5)
+                    col = color(
+                        (px + (i + 0.5) / n) * SIZE / width - 0.5,
+                        (py + (j + 0.5) / n) * SIZE / height - 0.5,
+                    )
                     if col:
                         hit.append(col)
             row.append(max(set(hit), key=hit.count) if len(hit) * 2 >= n * n else None)
@@ -90,12 +93,17 @@ def _cell(px):
 def cells(sub_w: int, sub_h: int):
     """ROWS x COLS cells, each sampled as sub_w x sub_h pixels."""
     g = pixels(COLS * sub_w, ROWS * sub_h)
-    return [[_cell([g[y * sub_h + j][x * sub_w + i]
-                    for j in range(sub_h) for i in range(sub_w)])
-             for x in range(COLS)] for y in range(ROWS)]
+    return [
+        [
+            _cell([g[y * sub_h + j][x * sub_w + i] for j in range(sub_h) for i in range(sub_w)])
+            for x in range(COLS)
+        ]
+        for y in range(ROWS)
+    ]
 
 
 def _half(mask: int) -> str:
+    # bit 0 top, 1 bottom
     return " ▀▄█"[mask]
 
 
@@ -109,16 +117,21 @@ def has_quadrants() -> bool:
     return "TERM_PROGRAM" in os.environ or "WT_SESSION" in os.environ
 
 
+def _hex(rgb: tuple) -> str:
+    return "#{:02x}{:02x}{:02x}".format(*rgb)
+
+
 def gear_text():
+    """The gear as a Rich Text, using the best glyphs the terminal can show."""
     from rich.text import Text
+
     sub_w, sub_h, glyph = (2, 2, _quadrant) if has_quadrants() else (1, 2, _half)
-    hexc = lambda c: "#%02x%02x%02x" % c  # noqa: E731
     t = Text()
     for row in cells(sub_w, sub_h):
         for mask, fg, bg in row:
             if not fg:
                 t.append(" ")
             else:
-                t.append(glyph(mask), style=hexc(fg) + (f" on {hexc(bg)}" if bg else ""))
+                t.append(glyph(mask), style=_hex(fg) + (f" on {_hex(bg)}" if bg else ""))
         t.append("\n")
     return t

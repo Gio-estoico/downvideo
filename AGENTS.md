@@ -15,10 +15,12 @@ When piped, output is JSON Lines. The last line is always `done` or `error`. Exi
 - Python 3.11–3.13, managed with `uv`. Set up with `uv sync --extra gpu` (or `--extra cpu`), then run `uv run downvideo doctor`.
 - Layout:
   - `src/downvideo/pipeline.py` does the work and reports events.
-  - `cli.py` is the console and JSON Lines layer.
+  - `cli.py` parses arguments and runs commands; `output.py` renders JSON Lines or Rich output; `interactive.py` is the question-driven console.
   - `server.py` is the MCP layer, with background jobs.
-  - `engine.py` handles onnx-asr.
-  - `media.py` handles yt-dlp and ffmpeg.
+  - `engine.py` handles onnx-asr; `translate.py` the English to Spanish subtitles.
+  - `media.py` handles yt-dlp and ffmpeg; `options.py` the download choices and time estimate.
+  - `config.py`, `errors.py`, `doctor.py` and `banner.py` hold settings, exit codes, the health check and the logo.
 - Keep the CLI and MCP outputs in sync: both go through `pipeline.py`.
-- Don't hardcode user paths. All configuration lives in `config.py` (environment variables).
+- Don't hardcode user paths. All configuration lives in `config.py` (environment variables and saved settings).
+- Before committing: `uv run pytest`, `uv run ruff check src tests` and `uv run ruff format src tests`. Tests are offline; keep them that way.
 - Smoke test: `uv run downvideo get jNQXAC9IVRw -d <tmp> --json` should end with a `done` event.

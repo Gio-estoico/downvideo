@@ -52,6 +52,11 @@ downvideo get <url> [<url>...]          download + transcribe (`downvideo <url>`
     -n/--name "Folder"                  folder name (default: video title)
     -d/--dir PATH                       base folder for this run
     -a/--audio-only                     don't keep the .mp4 (faster)
+    --quality 720                       max height (default: best)
+    --container mp4|mkv|webm            video format (webm only if the source has it)
+    --mute                              save the video without sound (still transcribed)
+    --subtitles [es]                    also write a .srt named like the video;
+                                        es = Spanish too (only from English videos)
     -f txt|srt|vtt|md  -l es  --referer https://site.com
 downvideo file <path>                   transcribe a local video/audio
 downvideo folder <path>                 transcribe every file that has no transcript yet
@@ -59,7 +64,7 @@ downvideo read <file-or-folder> [--start N --max N]   read a transcript (paged)
 downvideo doctor                        health check (cuda/cpu, model, ffmpeg, yt-dlp, deno)
 downvideo model                         pre-download the model (~700 MB, once)
 downvideo update                        update yt-dlp (fixes most "YouTube stopped working")
-downvideo config                        current settings
+downvideo config                        current settings (menu in a terminal)\ndownvideo config set carpeta|idioma|modelo <value>   remembered for next runs
 downvideo mcp                           run as an MCP server over stdio
 ```
 

@@ -11,7 +11,7 @@ from pathlib import Path
 from mcp.server.fastmcp import FastMCP
 
 from . import media, pipeline
-from .config import BASE_DIR, resolve
+from .config import base_dir, resolve
 from .pipeline import DownVideoError
 
 mcp = FastMCP("downvideo")
@@ -88,7 +88,7 @@ def info_video(url: str, referer: str = "") -> dict:
 
 @mcp.tool()
 def transcribir_link(url: str, carpeta: str = "", idioma: str = "auto",
-                     formato: str = "txt", modelo: str = "", guardar_video: bool = True,
+                     formato: str = "txt", modelo: str = "", guardar_video: bool = True, subtitulos: str = "",
                      referer: str = "", nombrar_como_carpeta: bool = False) -> dict:
     """Download a video from the internet and transcribe it. Returns job_id immediately.
 
@@ -108,14 +108,15 @@ def transcribir_link(url: str, carpeta: str = "", idioma: str = "auto",
     """
     try:
         pipeline.check_format(formato)
-        pipeline.check_writable(resolve(carpeta) if carpeta else BASE_DIR)
+        pipeline.check_writable(resolve(carpeta) if carpeta else base_dir())
     except DownVideoError as e:
         return _err(e)
     link = media.normalize_url(url)
     jid = _new_job("link", link)
     _run_bg(jid, lambda: pipeline.process_link(
         link, carpeta, idioma, formato, modelo, guardar_video, referer,
-        nombrar_como_carpeta, on_event=_events(jid), cancelled=lambda: _cancelled(jid)))
+        nombrar_como_carpeta, on_event=_events(jid), cancelled=lambda: _cancelled(jid),
+        subtitles=subtitulos))
     return {"job_id": jid, "url": link}
 
 
@@ -179,7 +180,7 @@ def transcribir_carpeta(carpeta: str, idioma: str = "auto", formato: str = "txt"
 def descargar_video(url: str, carpeta: str = "", solo_audio: bool = False,
                     referer: str = "") -> dict:
     """Download only (no transcription). Returns job_id."""
-    dest = resolve(carpeta) if carpeta else BASE_DIR
+    dest = resolve(carpeta) if carpeta else base_dir()
     try:
         pipeline.check_writable(dest)
         cmd = media.ytdlp_cmd(media.normalize_url(url), dest, referer, solo_audio,

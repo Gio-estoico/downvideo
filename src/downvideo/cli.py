@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from . import __version__
+from .config import short
 from .pipeline import (EXIT_CANCELLED, EXIT_ERROR, EXIT_OK, EXIT_USAGE, DownVideoError)
 
 COMMANDS = {"get", "file", "folder", "info", "read", "doctor", "model", "update",
@@ -18,7 +19,9 @@ COMMANDS = {"get", "file", "folder", "info", "read", "doctor", "model", "update"
 
 STAGE_LABEL = {"scan": "Buscando el video en la pagina", "download": "Descargando", "audio": "Extrayendo audio",
                "model": "Cargando modelo", "model_download": "Bajando modelo (~700 MB, 1.a vez)",
-               "transcribe": "Transcribiendo"}
+               "transcribe": "Transcribiendo",
+               "translator_download": "Bajando traductor (~120 MB, 1.a vez)",
+               "translate": "Traduciendo subtitulos"}
 
 
 # --------------------------------------------------------------------------
@@ -117,17 +120,23 @@ def _mmss(s) -> str:
 def cmd_get(a, out: Out) -> int:
     from . import pipeline
     urls = a.urls
+    link = ""  # set when the interactive flow already resolved the video
     if not urls:
         if out.json or not sys.stdin.isatty():
             return out.error("falta el link (downvideo get <url>)", EXIT_USAGE)
         welcome(out)
-        urls = [_ask(out, "Pegá el link del video, o el de la página donde lo ves",
-                     "YouTube, Vimeo, Loom, Wistia o una página pública que tenga el video", "Link")]
+        _first_run(out)
+        while True:
+            ans = _ask(out, "Pegá el link del video, o el de la página donde lo ves",
+                       "YouTube, Vimeo, Loom, Wistia o una página pública que tenga el video"
+                       "  ·  c = configuración", "Link")
+            if ans.lower() not in ("c", "config"):
+                break
+            _settings_menu(out)
+        urls = [ans]
         if not urls[0]:
             return out.error("no pegaste ningun link", EXIT_USAGE)
-        if not a.name:
-            a.name = _ask(out, "¿Con qué nombre guardo la carpeta?",
-                          "Enter = usa el título del video", "Carpeta")
+        link = _ask_choices(a, out, urls[0])
     if a.name and len(urls) > 1:
         return out.error("--name sirve para un solo link", EXIT_USAGE)
     code = EXIT_OK
@@ -140,21 +149,189 @@ def cmd_get(a, out: Out) -> int:
             r = pipeline.process_link(url, folder, a.lang, a.format, a.model,
                                       keep_video=not a.audio_only, referer=a.referer,
                                       name_as_folder=bool(a.name), on_event=out.event,
-                                      choose=_chooser(out))
+                                      choose=_chooser(out), quality=a.quality,
+                                      container=a.container, audio=not a.mute,
+                                      resolved=link, subtitles=a.subtitles)
         except DownVideoError as e:
             code = out.error(str(e), e.code)
             continue
+        from rich.markup import escape
         d = r["detalle"]
+        subs = ([f"  Subtitulos:    {escape(Path(r['subtitulos']).name)}"]
+                if r.get("subtitulos") else [])
+        if r.get("subtitulos_es"):
+            subs.append(f"  En español:    {escape(Path(r['subtitulos_es']).name)}")
+        if r.get("aviso"):
+            subs.append(f"  [yellow]![/] {escape(r['aviso'])}")
         r["segundos_total"] = round(time.time() - t0, 1)
         out.done(r, [
             f"[green]Listo[/green] en {r['segundos_total']:.0f} s "
             f"({_mmss(d['duracion_seg'])} de video, {d['dispositivo']})",
-            f"  Carpeta:       {r['carpeta']}",
-            f"  Transcripcion: {Path(r['transcripcion']).name}",
+            f"  Carpeta:       {escape(short(r['carpeta']))}",
+            f"  Transcripcion: {escape(Path(r['transcripcion']).name)}",
+            *subs,
             "  Apuntes: pedile a tu IA 'escribi los apuntes de esta carpeta' "
-            "(ver: downvideo guide)",
+            "(ver: downvideo guide)" if d["segmentos"] else
+            "  [yellow]No se detectó voz: la transcripción quedó vacía.[/yellow]",
         ])
     return code
+
+
+LANGS = [("auto", "automático"), ("es", "español"), ("en", "inglés"), ("pt", "portugués"),
+         ("fr", "francés"), ("de", "alemán"), ("it", "italiano")]
+MODEL_NAMES = {"nemo-parakeet-tdt-0.6b-v3": "Parakeet v3",
+               "onnx-community/whisper-large-v3-turbo": "Whisper large v3 turbo"}
+
+
+def _ask_folder(out: Out, enter_keeps: bool = True) -> None:
+    from rich.markup import escape
+
+    from . import config
+    current = config.base_dir()
+    out.console.print()
+    out.console.print("¿En qué carpeta guardo tus videos?", style="bold #f2ede8")
+    out.console.print(f"Enter = {escape(short(current))}", style="grey62")
+    while True:
+        ans = out.console.input("[bold #e02626]›[/] Carpeta: ").strip()
+        if not ans and not enter_keeps:
+            return
+        try:
+            saved = config.set_folder(ans or str(current))
+        except ValueError as e:
+            out.console.print(f"[yellow]![/] {escape(str(e))}")
+            continue
+        out.console.print(f"Guardado: {escape(short(saved))}", style="grey62")
+        return
+
+
+def _first_run(out: Out) -> None:
+    """Ask once where to save; the answer is remembered."""
+    import os
+
+    from . import config
+    if not os.environ.get("DOWNVIDEO_DIR") and not config.settings().get("folder"):
+        _ask_folder(out)
+
+
+def _settings_menu(out: Out) -> None:
+    import os
+
+    from rich.markup import escape
+
+    from . import config
+    while True:
+        lang, model = config.default_lang(), config.default_model()
+        fixed = lambda var: f"  [yellow](fijado por {var})[/]" if os.environ.get(var) else ""  # noqa: E731
+        i = _menu(out, "Configuración", [
+            f"Carpeta  [grey62]{escape(short(config.base_dir()))}[/]{fixed('DOWNVIDEO_DIR')}",
+            f"Idioma   [grey62]{dict(LANGS).get(lang, lang)}[/]",
+            f"Modelo   [grey62]{MODEL_NAMES.get(model, model)}[/]{fixed('DOWNVIDEO_MODEL')}",
+            "Volver",
+        ], default=3)
+        if i == 3:
+            return
+        if i == 0:
+            if not os.environ.get("DOWNVIDEO_DIR"):
+                out.console.print("Lo ya descargado no se mueve.", style="grey62")
+                _ask_folder(out, enter_keeps=False)
+        elif i == 1:
+            _ask_language(out)
+        elif not os.environ.get("DOWNVIDEO_MODEL"):
+            names = [config.PARAKEET, config.WHISPER]
+            j = _menu(out, "Modelo de transcripción", [
+                "Parakeet v3             [grey62]rápido, 25 idiomas europeos (recomendado)[/]",
+                "Whisper large v3 turbo  [grey62]otros idiomas; se descarga la primera vez[/]",
+            ], default=names.index(model) if model in names else 0)
+            config.save_setting("model", names[j])
+
+
+def _ask_language(out: Out) -> None:
+    from . import config
+    codes = [c for c, _ in LANGS]
+    current = config.default_lang()
+    out.console.print("\nCon Parakeet el idioma se detecta solo; elegirlo ayuda a filtrar errores.",
+                      style="grey62")
+    j = _menu(out, "Idioma de tus videos", [n for _, n in LANGS] + ["otro (código, ej. ja)"],
+              default=codes.index(current) if current in codes else 0)
+    if j < len(codes):
+        code = codes[j]
+    else:
+        code = out.console.input("[bold #e02626]›[/] Código de 2 letras: ").strip().lower()
+        if len(code) != 2 or not code.isalpha():
+            return
+    config.save_setting("lang", code)
+    if code != "auto" and code not in config.PARAKEET_LANGS and "parakeet" in config.default_model():
+        if _menu(out, "Parakeet no entiende ese idioma. ¿Cambio a Whisper?", ["Sí", "No"]) == 0:
+            config.save_setting("model", config.WHISPER)
+
+
+def _menu(out: Out, title: str, rows: list, default: int = 0) -> int:
+    """Numbered choice; Enter takes the default."""
+    out.console.print()
+    out.console.print(title, style="bold #f2ede8")
+    for n, row in enumerate(rows, 1):
+        out.console.print(f"  [bold #e02626]{n}[/]  {row}")
+    while True:
+        ans = out.console.input(
+            f"[bold #e02626]›[/] 1-{len(rows)} [grey62](Enter = {default + 1})[/]: ").strip()
+        if not ans:
+            return default
+        if ans.isdigit() and 1 <= int(ans) <= len(rows):
+            return int(ans) - 1
+
+
+def _ask_choices(a, out: Out, url: str) -> str:
+    """Quality, container, audio and folder name. Returns the resolved video link."""
+    from rich.text import Text
+
+    from . import options, pipeline
+    choose = _chooser(out)
+    with out.console.status("Buscando el video...") as status:
+        def pick(cands):
+            status.stop()
+            i = choose(cands)
+            status.start()
+            return i
+        link, a.referer, info = pipeline.probe(url, a.referer, out.event,
+                                               pick if choose else None)
+    title = info.get("title") or "video"
+    dur = info.get("duration")
+    out.console.print()
+    out.console.print(Text(title + (f"  ({_mmss(dur)})" if dur else ""), style="bold"))
+
+    found = [] if a.audio_only else options.qualities(info)
+    if len(found) > 1 and not a.quality:
+        speed = options.load_speed()
+        rows = [f"{q['res']}p".ljust(7) + f"[grey62]{options.describe(q['bytes'], speed)}[/]"
+                for q in found]
+        rows.append("Solo audio")
+        i = _menu(out, "Calidad", rows)
+        if i == len(found):
+            a.audio_only = True
+        else:
+            a.quality = found[i]["res"]
+        if not speed:
+            out.console.print("El tiempo estimado aparece desde la segunda descarga.",
+                              style="grey62")
+    if not a.audio_only:
+        if not a.container:
+            kinds = options.containers(info, a.quality)
+            a.container = kinds[_menu(out, "Formato", kinds)]
+        if not a.mute:
+            a.mute = _menu(out, "Audio", ["Con audio", "Sin audio"]) == 1
+    if not a.audio_only and not a.subtitles:
+        from . import translate
+        first = "" if translate.cached_path() else ", baja ~120 MB la 1.a vez"
+        a.subtitles = ["", "original", "es"][_menu(out, "Subtítulos", [
+            "No",
+            "Sí, en el idioma del video  [grey62](.srt)[/]",
+            f"Sí, en español              [grey62](traducido del inglés{first})[/]"])]
+    if not a.name:
+        out.console.print()
+        out.console.print("¿Con qué nombre guardo la carpeta?", style="bold #f2ede8")
+        out.console.print("Enter = usa el título del video", style="grey62")
+        a.name = out.console.input("[bold #e02626]›[/] Carpeta: ").strip()
+    return link
 
 
 def welcome(out: Out) -> None:
@@ -162,8 +339,8 @@ def welcome(out: Out) -> None:
     from rich.table import Table
     from rich.text import Text
 
-    from .banner import SIZE, gear_text
-    from .config import BASE_DIR
+    from .banner import COLS, gear_text
+    from .config import base_dir
     info = Text()
     info.append("D O W N V I D E O", style="bold #f2ede8")
     info.append(f"   v{__version__}\n\n", style="grey62")
@@ -172,11 +349,11 @@ def welcome(out: Out) -> None:
             info.append("  ›  ", style="bold #e02626")
         info.append(step, style="#f2ede8")
     info.append("\n\nSe guarda en\n", style="grey62")
-    info.append(f"{BASE_DIR}\n\n", style="white")
-    info.append("Ctrl+C  salir\n", style="grey62")
+    info.append(f"{short(base_dir())}\n\n", style="white")
+    info.append("c  configuración  ·  Ctrl+C  salir\n", style="grey62")
     info.append("downvideo --help  ·  downvideo guide", style="grey62")
     out.console.print()
-    if out.console.width >= SIZE + 3 + 40:
+    if out.console.width >= COLS + 3 + 40:
         grid = Table.grid(padding=(0, 3))
         grid.add_column()
         grid.add_column(vertical="middle")
@@ -294,10 +471,11 @@ def cmd_read(a, out: Out) -> int:
 
 def doctor_report() -> dict:
     from . import engine, media
-    from .config import BASE_DIR, DEFAULT_MODEL, PROTECTED
+    from .config import PROTECTED, base_dir, default_model
+    model = default_model()
     rep = {"version": __version__, "python": sys.version.split()[0],
-           "carpeta_base": str(BASE_DIR), "modelo": DEFAULT_MODEL,
-           "modelo_descargado": engine.model_cached(DEFAULT_MODEL),
+           "carpeta_base": str(base_dir()), "modelo": model,
+           "modelo_descargado": engine.model_cached(model),
            "dispositivo": engine.device(), "carpetas_protegidas": PROTECTED,
            "yt_dlp": media.ytdlp_version(), "deno": media.deno_exe() or "no encontrado"}
     try:
@@ -367,9 +545,23 @@ def cmd_guide(a, out: Out) -> int:
 
 
 def cmd_config(a, out: Out) -> int:
-    from .config import BASE_DIR, DEFAULT_MODEL, PROTECTED
-    r = {"DOWNVIDEO_DIR": str(BASE_DIR), "DOWNVIDEO_MODEL": DEFAULT_MODEL,
-         "DOWNVIDEO_PROTECTED": PROTECTED}
+    from . import config
+    if a.action:
+        key = {"carpeta": "folder", "idioma": "lang", "modelo": "model"}.get(a.key, a.key)
+        if a.action != "set" or key not in ("folder", "lang", "model") or not a.value:
+            return out.error("uso: downvideo config set carpeta|idioma|modelo <valor>", EXIT_USAGE)
+        try:
+            if key == "folder":
+                config.set_folder(a.value)
+            else:
+                config.save_setting(key, a.value)
+        except ValueError as e:
+            return out.error(str(e), EXIT_USAGE)
+    elif not out.json and sys.stdin.isatty():
+        _settings_menu(out)
+        return EXIT_OK
+    r = {"DOWNVIDEO_DIR": str(config.base_dir()), "DOWNVIDEO_MODEL": config.default_model(),
+         "DOWNVIDEO_PROTECTED": config.PROTECTED, "idioma": config.default_lang()}
     out.done(r, [f"{k} = {v}" for k, v in r.items()])
     return EXIT_OK
 
@@ -410,6 +602,13 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("-n", "--name", default="", help="nombre de la carpeta (default: titulo del video)")
     g.add_argument("-d", "--dir", default="", help="carpeta base (default: DOWNVIDEO_DIR)")
     g.add_argument("-a", "--audio-only", action="store_true", help="no guardar el video, solo audio")
+    g.add_argument("--quality", type=int, default=0, help="altura maxima, ej. 720 (default: mejor)")
+    g.add_argument("--container", default="", choices=["", "mp4", "mkv", "webm"],
+                   help="formato del video (default mp4)")
+    g.add_argument("--mute", action="store_true", help="guardar el video sin audio")
+    g.add_argument("--subtitles", nargs="?", const="original", default="",
+                   choices=["original", "es"],
+                   help="ademas, un .srt; 'es' lo traduce del ingles")
     g.add_argument("--referer", default="", help="para embeds privados de plataformas de cursos")
 
     f = sub.add_parser("file", parents=[common, tr], help="transcribir un archivo local")
@@ -431,7 +630,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("model", parents=[common], help="bajar el modelo de transcripcion")
     sub.add_parser("update", parents=[common], help="actualizar yt-dlp")
     sub.add_parser("guide", parents=[common], help="guia completa para agentes de IA")
-    sub.add_parser("config", parents=[common], help="ver la configuracion actual")
+    c = sub.add_parser("config", parents=[common], help="ver o cambiar la configuracion")
+    c.add_argument("action", nargs="?", default="", help="set")
+    c.add_argument("key", nargs="?", default="", help="carpeta | idioma | modelo")
+    c.add_argument("value", nargs="?", default="")
     sub.add_parser("mcp", help="arrancar el servidor MCP (stdio)")
     return p
 

@@ -8,11 +8,13 @@ Every step reports through on_event(dict). Event shapes:
   {"event": "embeds", "page": str, "candidates": [str]}   (page with several videos)
 Stage "scan" = looking for a video embedded in a web page.
 """
+import os
 import re
+import time
 from pathlib import Path
 
-from . import engine, media
-from .config import BASE_DIR, FORMATS, MEDIA_EXT, protected_root, resolve
+from . import engine, media, options, translate
+from .config import FORMATS, MEDIA_EXT, base_dir, protected_root, resolve
 
 
 class DownVideoError(RuntimeError):
@@ -109,10 +111,11 @@ def _engine_progress(on_event):
 
 def transcribe_file(src: str, out: str, fmt: str = "txt", language: str = "auto",
                     model: str = "", on_event=lambda e: None,
-                    cancelled=lambda: False) -> dict:
+                    cancelled=lambda: False, subtitles: str = "") -> dict:
     try:
         return engine.transcribe(src, out, fmt, language, model,
-                                 progress=_engine_progress(on_event), cancelled=cancelled)
+                                 progress=_engine_progress(on_event), cancelled=cancelled,
+                                 subtitles=subtitles)
     except RuntimeError as e:
         code = EXIT_CANCELLED if "cancelado" in str(e) else EXIT_TRANSCRIBE
         raise DownVideoError(str(e), code) from e
@@ -145,19 +148,34 @@ def resolve_link(url: str, referer: str = "", on_event=lambda e: None,
 def process_link(url: str, folder: str = "", language: str = "auto", fmt: str = "txt",
                  model: str = "", keep_video: bool = True, referer: str = "",
                  name_as_folder: bool = False, on_event=lambda e: None,
-                 cancelled=lambda: False, choose=None) -> dict:
+                 cancelled=lambda: False, choose=None, quality: int = 0,
+                 container: str = "", audio: bool = True, resolved: str = "",
+                 subtitles="") -> dict:
     """Download + transcribe. Empty folder: new folder named after the video title,
     and the transcript takes that name."""
     fmt = check_format(fmt)
-    dest = resolve(folder) if folder else BASE_DIR
+    dest = resolve(folder) if folder else base_dir()
     check_writable(dest)
     auto = not folder
     page = media.normalize_url(url)
-    link, referer = resolve_link(url, referer, on_event, choose)
+    if container and container not in options.CONTAINERS:
+        raise DownVideoError(f"contenedor invalido: {container} "
+                             f"(usa: {', '.join(options.CONTAINERS)})", EXIT_USAGE)
+    if resolved:  # probe() already found the video inside the page
+        link = resolved
+    else:
+        link, referer = resolve_link(url, referer, on_event, choose)
     cmd = media.ytdlp_cmd(link, dest, referer, audio_only=not keep_video,
-                          folder_from_title=auto)
+                          folder_from_title=auto, quality=quality, container=container)
+    events, started = _ytdlp_events(on_event), [time.time()]
+
+    def on_line(kind: str, text: str):
+        if kind == "info":  # metadata is in: the download starts here
+            started[0] = time.time()
+        events(kind, text)
+
     try:
-        dl = media.run_ytdlp(cmd, dest, _ytdlp_events(on_event), cancelled)
+        dl = media.run_ytdlp(cmd, dest, on_line, cancelled)
     except RuntimeError as e:
         code = EXIT_CANCELLED if "cancelado" in str(e) else EXIT_DOWNLOAD
         raise DownVideoError(str(e), code) from e
@@ -165,13 +183,56 @@ def process_link(url: str, folder: str = "", language: str = "auto", fmt: str = 
         raise DownVideoError("la descarga no dejo un archivo de audio o video reconocible",
                              EXIT_DOWNLOAD)
     src = dl["media"][0]
+    options.save_speed(Path(src).stat().st_size, time.time() - started[0])
+    # same name as the video, so players such as VLC load it on their own
+    srt = out_path(src, "srt") if subtitles else ""
     tr = transcribe_file(src, out_path(src, fmt, auto or name_as_folder), fmt, language,
-                         model, on_event, cancelled)
+                         model, on_event, cancelled, subtitles=srt)
+    if srt and not tr["segmentos"]:
+        srt = ""
+    spanish, warning = "", ""
+    if srt and subtitles == "es":
+        srt, spanish, warning = spanish_subtitles(srt, on_event)
+    if keep_video and not audio:  # only now: the transcript needed the sound
+        try:
+            media.strip_audio(src)
+        except RuntimeError as e:
+            raise DownVideoError(str(e), EXIT_ERROR) from e
     return {"url": link, "pagina": page if page != link else None,
             "carpeta": dl["carpeta"], "video": src,
-            "transcripcion": tr["salida"], "notas_sugeridas":
+            "transcripcion": tr["salida"], "subtitulos": srt or None,
+            "subtitulos_es": spanish or None, "aviso": warning or None,
+            "notas_sugeridas":
                 str(Path(dl["carpeta"]) / f"{Path(dl['carpeta']).name}.md"),
             "detalle": tr}
+
+
+def spanish_subtitles(srt: str, on_event=lambda e: None) -> tuple:
+    """(original, spanish, warning) paths. Never fails: the download is already done."""
+    original = Path(srt)
+    lang = translate.language_of(" ".join(t for _, t in translate.read_srt(srt)))
+    named = lambda code: original.with_name(f"{original.stem}.{code}.srt")  # noqa: E731
+    if lang == "es":
+        os.replace(original, named("es"))
+        return "", str(named("es")), "el video ya está en español: no hizo falta traducir"
+    if lang != "en":
+        return srt, "", "solo traduzco desde inglés: quedaron los subtítulos originales"
+
+    def stage(name):
+        on_event({"event": "stage", "stage": name})
+
+    try:
+        emit = _throttled(on_event)
+        stage("translate")
+        translate.translate_srt(
+            srt, str(named("es")),
+            on_percent=lambda p: emit({"event": "progress", "stage": "translate",
+                                       "percent": p, "text": f"{p}%"}),
+            on_download=lambda: stage("translator_download"))
+    except Exception as e:  # noqa: BLE001
+        return srt, "", f"no pude traducir ({e}): quedaron los subtítulos originales"
+    os.replace(original, named("en"))
+    return str(named("en")), str(named("es")), ""
 
 
 def pending(root: str, recursive: bool = True) -> list:
@@ -186,8 +247,8 @@ def pending(root: str, recursive: bool = True) -> list:
     return out
 
 
-def video_info(url: str, referer: str = "") -> dict:
-    """Title, duration, channel... without downloading."""
+def _metadata(link: str, referer: str) -> dict:
+    """yt-dlp's JSON for one video, without downloading."""
     import json
     import subprocess
     import sys
@@ -196,7 +257,6 @@ def video_info(url: str, referer: str = "") -> dict:
     dn = media.deno_exe()
     if dn:
         cmd += ["--js-runtimes", f"deno:{dn}"]
-    link, referer = resolve_link(url, referer)
     if referer:
         cmd += ["--referer", referer]
     r = subprocess.run(cmd + [link], capture_output=True, text=True,
@@ -205,7 +265,18 @@ def video_info(url: str, referer: str = "") -> dict:
     if r.returncode != 0:
         raise DownVideoError(media.explain_ytdlp_error((r.stderr or "").splitlines()),
                              EXIT_DOWNLOAD)
-    d = json.loads(r.stdout)
+    return json.loads(r.stdout)
+
+
+def probe(url: str, referer: str = "", on_event=lambda e: None, choose=None) -> tuple:
+    """(video_url, referer, metadata): what is needed to offer download choices."""
+    link, referer = resolve_link(url, referer, on_event, choose)
+    return link, referer, _metadata(link, referer)
+
+
+def video_info(url: str, referer: str = "") -> dict:
+    """Title, duration, channel... without downloading."""
+    d = probe(url, referer)[2]
     return {"titulo": d.get("title"), "duracion_seg": d.get("duration"),
             "canal": d.get("uploader") or d.get("channel"), "fecha": d.get("upload_date"),
             "sitio": d.get("extractor_key"), "url": d.get("webpage_url"),

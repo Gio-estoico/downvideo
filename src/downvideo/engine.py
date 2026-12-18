@@ -12,7 +12,7 @@ from pathlib import Path
 
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
-from .config import DEFAULT_MODEL
+from .config import default_lang, default_model
 from .media import to_wav16k
 
 LATIN_LANGS = {"es", "en", "pt", "fr", "de", "it", "nl", "ro", "pl", "cs", "sk", "sl", "hr",
@@ -44,13 +44,13 @@ def device() -> str:
         return f"error: {e}"
 
 
-def model_cached(name: str = DEFAULT_MODEL) -> bool:
+def model_cached(name: str = "") -> bool:
     """True if the model is already in the Hugging Face cache (no download needed)."""
     try:
         from huggingface_hub import scan_cache_dir
         # onnx-asr aliases ("nemo-parakeet-tdt-0.6b-v3") map to hub repos
         # like "istupakov/parakeet-tdt-0.6b-v3-onnx".
-        key = name.split("/")[-1].lower().removeprefix("nemo-")
+        key = (name or default_model()).split("/")[-1].lower().removeprefix("nemo-")
         return any(key in r.repo_id.lower() for r in scan_cache_dir().repos)
     except Exception:  # noqa: BLE001
         return False
@@ -58,7 +58,7 @@ def model_cached(name: str = DEFAULT_MODEL) -> bool:
 
 def load(name: str = ""):
     import onnx_asr
-    name = name or DEFAULT_MODEL
+    name = name or default_model()
     if name not in _models:
         prov = providers()
         _models[name] = onnx_asr.load_model(name, providers=prov).with_vad(
@@ -86,11 +86,45 @@ def _line(fmt: str, i: int, start: float, end: float, text: str) -> str:
     return f"[{stamp}] {text}\n"  # txt: one timestamp per segment
 
 
+CUE_CHARS, CUE_SECONDS = 84, 6.0  # two subtitle lines, readable time
+
+
+def _cues(seg) -> list:
+    """(start, end, text) pieces of a speech segment, short enough for subtitles.
+
+    Cuts after a sentence, or before a word that would make the cue too long.
+    Without word timestamps the segment stays whole."""
+    tokens, times = getattr(seg, "tokens", None), getattr(seg, "timestamps", None)
+    if not tokens or not times:
+        return [(seg.start, seg.end, seg.text.strip())]
+    words = []  # [start, text]
+    for tok, t in zip(tokens, times):
+        if tok.startswith(" ") or not words:
+            words.append([seg.start + t, tok.strip()])
+        else:
+            words[-1][1] += tok
+    cues, cur = [], []
+    for start, word in words:
+        if cur:
+            text = " ".join(w for _, w in cur)
+            if (text.endswith((".", "?", "!")) or len(text) + 1 + len(word) > CUE_CHARS
+                    or start - cur[0][0] > CUE_SECONDS):
+                cues.append((cur[0][0], start, text))
+                cur = []
+        cur.append((start, word))
+    if cur:
+        cues.append((cur[0][0], seg.end, " ".join(w for _, w in cur)))
+    return cues
+
+
 def transcribe(media: str, out: str, fmt: str = "txt", language: str = "auto",
-               model: str = "", progress=lambda msg: None, cancelled=lambda: False) -> dict:
+               model: str = "", progress=lambda msg: None, cancelled=lambda: False,
+               subtitles: str = "") -> dict:
     t0 = time.time()
-    model = model or DEFAULT_MODEL
-    lang = (language or "auto").lower()[:2]
+    model = model or default_model()
+    if (language or "auto") == "auto":
+        language = default_lang()
+    lang = language.lower()[:2]
     tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False).name
     try:
         progress("extrayendo audio")
@@ -109,26 +143,44 @@ def transcribe(media: str, out: str, fmt: str = "txt", language: str = "auto",
             Path(out).parent.mkdir(parents=True, exist_ok=True)
             n = filtered = 0
             last = -1
+            srt = subtitles if subtitles and Path(subtitles) != Path(out) else ""
+            cues = []
             with open(out, "w", encoding="utf-8") as f:
                 if fmt == "vtt":
                     f.write("WEBVTT\n\n")
                 elif fmt == "md":
                     f.write(f"# {Path(media).stem}\n\n")
-                for seg in m.recognize(tmp, **kwargs):
+                for seg in m.with_timestamps().recognize(tmp, **kwargs):
                     if cancelled():
                         raise RuntimeError("cancelado por el usuario")
-                    text = seg.text.strip()
-                    if lang in LATIN_LANGS and NON_LATIN.search(text):
-                        filtered += 1
-                        text = NON_LATIN.sub("[?] ", text).strip()
-                    if not text:
-                        continue
-                    n += 1
-                    f.write(_line(fmt, n, seg.start, seg.end, text))
+                    pieces = (_cues(seg) if fmt in ("srt", "vtt") or srt
+                              else [(seg.start, seg.end, seg.text.strip())])
+
+                    def clean(text):
+                        nonlocal filtered
+                        if lang in LATIN_LANGS and NON_LATIN.search(text):
+                            filtered += 1
+                            text = NON_LATIN.sub("[?] ", text).strip()
+                        return text
+
+                    if fmt in ("srt", "vtt"):
+                        for begin, stop, text in pieces:
+                            if text := clean(text):
+                                n += 1
+                                f.write(_line(fmt, n, begin, stop, text))
+                    elif whole := clean(seg.text.strip()):
+                        n += 1
+                        f.write(_line(fmt, n, seg.start, seg.end, whole))
+                    if srt:
+                        for begin, stop, text in pieces:
+                            if text := clean(text):
+                                cues.append(_line("srt", len(cues) + 1, begin, stop, text))
                     pct = min(99, int(seg.end / dur * 100)) if dur else 0
                     if pct >= last + 5:
                         last = pct
                         progress(f"{pct}% ({int(seg.end)}s de {int(dur)}s)")
+            if cues:  # no speech: no empty subtitle file
+                Path(srt).write_text("".join(cues), encoding="utf-8")
         return {
             "media": media, "salida": out, "formato": fmt, "segmentos": n,
             "duracion_seg": round(dur, 1), "segundos_proceso": round(time.time() - t0, 1),

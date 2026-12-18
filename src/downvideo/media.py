@@ -123,7 +123,8 @@ def find_embeds(page_url: str, timeout: int = 15) -> list:
 
 
 def ytdlp_cmd(url: str, dest: Path, referer: str = "", audio_only: bool = False,
-              folder_from_title: bool = False) -> list:
+              folder_from_title: bool = False, quality: int = 0,
+              container: str = "") -> list:
     """folder_from_title: save into dest/<video title>/ (one folder per video)."""
     ff = ffmpeg_exe()
     name = "%(title).120B [%(id)s].%(ext)s"
@@ -144,7 +145,13 @@ def ytdlp_cmd(url: str, dest: Path, referer: str = "", audio_only: bool = False,
     if audio_only:
         cmd += ["-f", "bestaudio/best", "-x", "--audio-format", "m4a"]
     else:
-        cmd += ["-f", "bv*+ba/b", "--merge-output-format", "mp4"]
+        cmd += ["-f", "bv*+ba/b", "--merge-output-format", container or "mp4"]
+        sort = [f"res:{quality}"] if quality else []
+        if quality or container:
+            sort.append("ext:webm:webm" if container == "webm" else "ext:mp4:m4a")
+            cmd += ["-S", ",".join(sort)]
+        if container:
+            cmd += ["--remux-video", container]  # repackage only, never re-encode
     cmd.append(url)
     return cmd
 
@@ -198,6 +205,19 @@ def run_ytdlp(cmd: list, dest: Path, on_line, cancelled) -> dict:
         raise RuntimeError(explain_ytdlp_error(tail))
     folder = str(Path(media[0]).parent) if media else str(dest)
     return {"media": media, "carpeta": folder}
+
+
+def strip_audio(media: str) -> None:
+    """Remove the audio track in place, without re-encoding the video."""
+    p = Path(media)
+    tmp = p.with_name(f"{p.stem}.mute{p.suffix}")
+    r = subprocess.run([ffmpeg_exe(), "-y", "-v", "error", "-i", media, "-map", "0:v",
+                        "-c", "copy", str(tmp)], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", creationflags=_NO_WINDOW)
+    if r.returncode != 0:
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError(f"ffmpeg no pudo quitar el audio: {(r.stderr or '').strip()[-300:]}")
+    os.replace(tmp, p)
 
 
 def to_wav16k(media: str, wav: str) -> None:

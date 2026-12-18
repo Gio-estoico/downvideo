@@ -1,4 +1,7 @@
-"""Configuration, all from environment variables (no hardcoded paths).
+"""Configuration: flags win over environment variables, those over saved settings.
+
+Saved settings (folder, language, model) live in settings.json in the user's
+app-data folder; DOWNVIDEO_SETTINGS points somewhere else.
 
 DOWNVIDEO_DIR        base folder for downloads and relative paths
                      (default: ~/Documents/DownVideo, or ~/DownVideo)
@@ -7,6 +10,7 @@ DOWNVIDEO_PROTECTED  folders the server must never write into, separated by ';'
                      (default: none)
 DOWNVIDEO_FFMPEG     path to ffmpeg.exe (default: PATH, then the bundled one)
 """
+import json
 import os
 from pathlib import Path
 
@@ -18,8 +22,50 @@ def _default_dir() -> Path:
     return (docs if docs.is_dir() else HOME) / "DownVideo"
 
 
-BASE_DIR = Path(os.environ.get("DOWNVIDEO_DIR") or _default_dir()).expanduser()
-DEFAULT_MODEL = os.environ.get("DOWNVIDEO_MODEL") or "nemo-parakeet-tdt-0.6b-v3"
+PARAKEET = "nemo-parakeet-tdt-0.6b-v3"
+WHISPER = "onnx-community/whisper-large-v3-turbo"
+
+
+def settings_file() -> Path:
+    env = os.environ.get("DOWNVIDEO_SETTINGS")
+    if env:
+        return Path(env)
+    base = os.environ.get("APPDATA") or str(HOME / ".config")
+    return Path(base) / "downvideo" / "settings.json"
+
+
+def settings() -> dict:
+    """Saved settings; a missing or damaged file means none."""
+    try:
+        d = json.loads(settings_file().read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_setting(key: str, value: str) -> None:
+    d = settings()
+    d[key] = value
+    f = settings_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, f)
+
+
+# read on every use, so a change applies without restarting (the MCP server too)
+def base_dir() -> Path:
+    return Path(os.environ.get("DOWNVIDEO_DIR") or settings().get("folder")
+                or _default_dir()).expanduser()
+
+
+def default_model() -> str:
+    return os.environ.get("DOWNVIDEO_MODEL") or settings().get("model") or PARAKEET
+
+
+def default_lang() -> str:
+    return settings().get("lang") or "auto"
+
 
 PROTECTED = [
     os.path.normcase(os.path.abspath(os.path.expanduser(d.strip())))
@@ -37,10 +83,38 @@ PARAKEET_LANGS = {"bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "e
                   "sv", "ru", "uk"}
 
 
+def short(path) -> str:
+    """For the screen: the user's home shows as ~, so no user name appears."""
+    p = Path(path)
+    try:
+        return str(Path("~") / p.relative_to(HOME))
+    except ValueError:
+        return str(p)
+
+
+def set_folder(text: str) -> Path:
+    """Validate, create and remember the download folder. ValueError explains why not."""
+    raw = text.strip().strip("\"'")  # "Copy as path" pastes with quotes
+    p = Path(os.path.expandvars(raw)).expanduser()
+    if not raw or not p.is_absolute():
+        raise ValueError("escribí la ruta completa, por ejemplo " + short(_default_dir()))
+    if protected_root(p):
+        raise ValueError("esa carpeta está protegida (DOWNVIDEO_PROTECTED)")
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+        probe = p / ".downvideo-write-test"
+        probe.write_text("", encoding="utf-8")
+        probe.unlink()
+    except OSError as e:
+        raise ValueError(f"no puedo escribir ahí: {e.strerror or e}") from e
+    save_setting("folder", str(p))
+    return p
+
+
 def resolve(path: str) -> Path:
-    """Absolute path; relative paths hang from BASE_DIR."""
+    """Absolute path; relative paths hang from the download folder."""
     p = Path(os.path.expandvars(path)).expanduser()
-    return p if p.is_absolute() else BASE_DIR / p
+    return p if p.is_absolute() else base_dir() / p
 
 
 def protected_root(path) -> str:

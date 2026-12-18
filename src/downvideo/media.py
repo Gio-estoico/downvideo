@@ -156,6 +156,7 @@ def metadata(url: str, referer: str = "") -> dict:
     """yt-dlp's JSON for one video, without downloading."""
     r = subprocess.run(
         [*_ytdlp_base(referer), "--skip-download", "--dump-single-json", url],
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -256,6 +257,7 @@ def run_ytdlp(cmd: list, dest: Path, on_line, cancelled) -> dict:
     dest.mkdir(parents=True, exist_ok=True)
     p = subprocess.Popen(
         cmd,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -291,7 +293,8 @@ def run_ytdlp(cmd: list, dest: Path, on_line, cancelled) -> dict:
 def _ffmpeg(args: list, failure: str) -> None:
     """Run ffmpeg; raise RuntimeError with `failure` and the end of its log."""
     r = subprocess.run(
-        [ffmpeg_exe(), "-y", "-v", "error", *args],
+        [ffmpeg_exe(), "-nostdin", "-y", "-v", "error", *args],
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         encoding="utf-8",

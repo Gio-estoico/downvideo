@@ -64,7 +64,9 @@ downvideo read <file-or-folder> [--start N --max N]   read a transcript (paged)
 downvideo doctor                        health check (cuda/cpu, model, ffmpeg, yt-dlp, deno)
 downvideo model                         pre-download the model (~700 MB, once)
 downvideo update                        update yt-dlp (fixes most "YouTube stopped working")
-downvideo config                        current settings (menu in a terminal)\ndownvideo config set carpeta|idioma|modelo <value>   remembered for next runs
+downvideo config                        current settings (menu in a terminal)
+downvideo config set carpeta|idioma|modelo <value>   remembered for next runs
+downvideo connect [claude-desktop]      add the MCP server to Claude Desktop (or print the snippet)
 downvideo mcp                           run as an MCP server over stdio
 ```
 

@@ -1,10 +1,11 @@
 """Offline tests: no network, no models, synthetic data only."""
 
+import json
 from types import SimpleNamespace
 
 import pytest
 
-from downvideo import cli, config, engine, media, options, pipeline, translate
+from downvideo import cli, clients, config, engine, media, options, pipeline, server, translate
 
 
 @pytest.fixture(autouse=True)
@@ -236,3 +237,38 @@ def test_read_chunk_pages(tmp_path):
     f.write_text("abcdef", encoding="utf-8")
     assert pipeline.read_chunk(f, 0, 4)["siguiente"] == 4
     assert pipeline.read_chunk(f, 4)["texto"] == "ef"
+
+
+def test_register_keeps_other_servers(tmp_path):
+    config_file = tmp_path / "claude_desktop_config.json"
+    config_file.write_text('{"mcpServers": {"other": {"command": "x"}}, "keep": 1}', "utf-8")
+    backup = clients.register(config_file)
+    data = json.loads(config_file.read_text("utf-8"))
+    assert set(data["mcpServers"]) == {"other", "downvideo"}
+    assert data["keep"] == 1
+    assert backup.is_file()
+
+
+def test_register_refuses_invalid_json(tmp_path):
+    config_file = tmp_path / "claude_desktop_config.json"
+    config_file.write_text("{ broken", "utf-8")
+    with pytest.raises(ValueError, match="JSON"):
+        clients.register(config_file)
+    assert config_file.read_text("utf-8") == "{ broken"
+
+
+def test_save_notes_only_in_video_folders(tmp_path):
+    assert "error" in server.guardar_apuntes(str(tmp_path), "x")
+    folder = tmp_path / "Clase"
+    folder.mkdir()
+    (folder / "Clase.txt").write_text("[00:00] hola", "utf-8")
+    assert server.guardar_apuntes(str(folder), "# uno")["caracteres"] == 5
+    assert "error" in server.guardar_apuntes(str(folder), "# dos")
+    assert (folder / "Clase.md").read_text("utf-8") == "# uno"
+    assert (folder / "Clase.txt").read_text("utf-8") == "[00:00] hola"
+
+
+def test_read_tool_rejects_other_files(tmp_path):
+    secret = tmp_path / "secret.env"
+    secret.write_text("x", "utf-8")
+    assert "error" in server.leer_transcripcion(str(secret))

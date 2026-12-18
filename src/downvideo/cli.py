@@ -7,6 +7,7 @@ Run `downvideo guide` for the full agent-oriented reference.
 
 import argparse
 import contextlib
+import json
 import sys
 import time
 from pathlib import Path
@@ -28,6 +29,7 @@ COMMANDS = {
     "guide",
     "mcp",
     "config",
+    "connect",
 }
 OUTPUT_FLAGS = ("--json", "--human", "-q", "--quiet")
 
@@ -281,6 +283,40 @@ def cmd_config(args, out: Out) -> int:
     return EXIT_OK
 
 
+def cmd_connect(args, out: Out) -> int:
+    from . import clients
+
+    entry = clients.server_entry()
+    if not args.client:
+        snippet = {"mcpServers": {"downvideo": entry}}
+        out.done(
+            snippet,
+            [
+                "Para Claude Desktop:  downvideo connect claude-desktop",
+                "Para otro cliente MCP, agregá esto a su configuración:",
+                "",
+                json.dumps(snippet, ensure_ascii=False, indent=2).replace("[", "\\["),
+            ],
+        )
+        return EXIT_OK
+    config = clients.claude_desktop_config()
+    if config is None:
+        return out.error("no encontré Claude Desktop en esta computadora", EXIT_ERROR)
+    try:
+        backup = clients.register(config)
+    except (OSError, ValueError) as e:
+        return out.error(str(e), EXIT_ERROR)
+    out.done(
+        {"config": str(config), "respaldo": str(backup) if backup else None, "server": entry},
+        [
+            "[green]Listo[/green]: DownVideo agregado a Claude Desktop.",
+            f"  Configuración: {short(config)}",
+            "  Cerrá Claude del todo (ícono junto al reloj, Salir) y volvé a abrirlo.",
+        ],
+    )
+    return EXIT_OK
+
+
 def cmd_mcp(args, out) -> int:
     from .server import main as serve
 
@@ -374,6 +410,8 @@ def build_parser() -> argparse.ArgumentParser:
     settings.add_argument("action", nargs="?", default="", help="set")
     settings.add_argument("key", nargs="?", default="", help="carpeta | idioma | modelo")
     settings.add_argument("value", nargs="?", default="")
+    connect = command("connect", cmd_connect, "conectar con Claude Desktop u otra IA (MCP)")
+    connect.add_argument("client", nargs="?", default="", choices=["", "claude-desktop"])
     command("mcp", cmd_mcp, "arrancar el servidor MCP (stdio)", ())
     return parser
 

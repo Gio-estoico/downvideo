@@ -77,6 +77,23 @@ DownVideo está pensado para que lo maneje una IA desde la terminal (Claude Code
 
 Decile a tu agente: *"corré `downvideo guide` y después haceme apuntes de este video: <link>"*.
 
+## Usarlo desde Claude Desktop y otras IA
+
+DownVideo incluye un servidor [MCP](https://modelcontextprotocol.io), así que cualquier cliente compatible puede manejarlo sin terminal.
+
+```
+downvideo connect claude-desktop    # agrega DownVideo a Claude Desktop (guarda una copia de la configuración)
+downvideo connect                   # muestra el fragmento para otros clientes (Cursor, Claude Code, etc.)
+```
+
+Después de conectar, cerrá Claude Desktop del todo (ícono junto al reloj, **Salir**) y volvé a abrirlo. Pedile, por ejemplo:
+
+> Bajá https://youtu.be/XXXX, transcribilo y guardame apuntes.
+
+> ¿Qué videos ya tengo transcriptos? Resumime el último.
+
+La IA puede consultar un video antes de bajarlo, elegir calidad y subtítulos, seguir el progreso, leer la transcripción y guardar los apuntes en la carpeta del video.
+
 ## Instalación como plugin de Claude Code
 
 Necesitás [uv](https://docs.astral.sh/uv/getting-started/installation/) instalado.
@@ -132,6 +149,23 @@ La estructura del código está descripta en [AGENTS.md](AGENTS.md).
 - Windows 11 + NVIDIA RTX (CUDA vía los paquetes `nvidia-*` de pip, no hace falta instalar CUDA aparte).
 - CPU: pensado para Windows, macOS y Linux; más lento.
 
+## Créditos
+
+La descarga de video es posible gracias a **[yt-dlp](https://github.com/yt-dlp/yt-dlp)** (licencia [Unlicense](https://github.com/yt-dlp/yt-dlp/blob/master/LICENSE)): DownVideo lo usa para obtener los videos de todos los sitios que soporta. Todo el crédito de esa parte es de su equipo y sus colaboradores.
+
+DownVideo también se apoya en:
+
+| Proyecto | Para qué | Licencia |
+|---|---|---|
+| [FFmpeg](https://ffmpeg.org) vía [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg) | audio y formatos de video | FFmpeg: LGPL/GPL · imageio-ffmpeg: BSD-2-Clause |
+| [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) | modelo de transcripción | CC BY 4.0 |
+| [onnx-asr](https://github.com/istupakov/onnx-asr) | ejecución de los modelos de voz | MIT |
+| [Silero VAD](https://github.com/snakers4/silero-vad) | detección de voz | MIT |
+| [opus-mt-en-es](https://huggingface.co/Helsinki-NLP/opus-mt-en-es) (conversión de [Xenova](https://huggingface.co/Xenova/opus-mt-en-es)) | traducción de subtítulos | Apache 2.0 |
+| [Deno](https://deno.com) | lo necesita yt-dlp para YouTube | MIT |
+| [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) | conexión con agentes de IA | MIT |
+| [Rich](https://github.com/Textualize/rich) | interfaz de consola | MIT |
+
 ## Uso legal
 
 Descargá solo contenido que tengas derecho a descargar. Respetá los términos de cada plataforma y los derechos de autor.
@@ -143,5 +177,7 @@ Descargá solo contenido que tengas derecho a descargar. Respetá los términos 
 DownVideo is a CLI, MCP server and Claude Code plugin that downloads a video (yt-dlp), transcribes it locally with NVIDIA Parakeet v3 (GPU or CPU), writes subtitles (with optional offline English to Spanish translation) and lets your AI agent write structured study notes.
 
 CLI: `uv tool install "downvideo[gpu] @ git+https://github.com/Gio-estoico/downvideo"`, then run `downvideo`. Claude Code: `/plugin marketplace add Gio-estoico/downvideo`, `/plugin install downvideo@downvideo`, then `/downvideo:setup`. Requires [uv](https://docs.astral.sh/uv/).
+
+Video downloading is powered by [yt-dlp](https://github.com/yt-dlp/yt-dlp); see the credits above.
 
 MIT license.

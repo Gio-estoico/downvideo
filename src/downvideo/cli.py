@@ -121,12 +121,13 @@ def cmd_get(a, out: Out) -> int:
         if out.json or not sys.stdin.isatty():
             return out.error("falta el link (downvideo get <url>)", EXIT_USAGE)
         welcome(out)
-        urls = [out.console.input("[bold #e02626]›[/] Link: ").strip()]
+        urls = [_ask(out, "Pegá el link del video, o el de la página donde lo ves",
+                     "YouTube, Vimeo, Loom, Wistia o una página pública que tenga el video", "Link")]
         if not urls[0]:
             return out.error("no pegaste ningun link", EXIT_USAGE)
         if not a.name:
-            a.name = out.console.input(
-                "[bold #e02626]›[/] Carpeta [grey50](Enter = titulo del video)[/]: ").strip()
+            a.name = _ask(out, "¿Con qué nombre guardo la carpeta?",
+                          "Enter = usa el título del video", "Carpeta")
     if a.name and len(urls) > 1:
         return out.error("--name sirve para un solo link", EXIT_USAGE)
     code = EXIT_OK
@@ -161,23 +162,38 @@ def welcome(out: Out) -> None:
     from rich.table import Table
     from rich.text import Text
 
-    from .banner import gear_text
+    from .banner import SIZE, gear_text
     from .config import BASE_DIR
-    gear = gear_text()
     info = Text()
-    info.append("\n\n\n\n\n")
     info.append("D O W N V I D E O", style="bold #f2ede8")
-    info.append(f"   v{__version__}\n", style="grey50")
-    info.append("video  >  transcripcion  >  apuntes\n\n", style="#c01818")
-    info.append("Carpeta  ", style="grey50")
+    info.append(f"   v{__version__}\n\n", style="grey62")
+    for i, step in enumerate(("video", "transcripción", "apuntes")):
+        if i:
+            info.append("  ›  ", style="bold #e02626")
+        info.append(step, style="#f2ede8")
+    info.append("\n\nSe guarda en\n", style="grey62")
     info.append(f"{BASE_DIR}\n\n", style="white")
-    info.append("Pega el link del video o de la pagina que lo tiene.\n", style="white")
-    info.append("Ctrl+C sale  ·  downvideo --help  ·  downvideo guide", style="grey50")
-    grid = Table.grid(padding=(0, 3))
-    grid.add_row(gear, info)
+    info.append("Ctrl+C  salir\n", style="grey62")
+    info.append("downvideo --help  ·  downvideo guide", style="grey62")
     out.console.print()
-    out.console.print(grid)
+    if out.console.width >= SIZE + 3 + 40:
+        grid = Table.grid(padding=(0, 3))
+        grid.add_column()
+        grid.add_column(vertical="middle")
+        grid.add_row(gear_text(), info)
+        out.console.print(grid)
+    else:  # narrow terminal: the gear would squeeze the text
+        out.console.print(info)
+        out.console.print()
     out.console.rule(style="#600606")
+
+
+def _ask(out: Out, title: str, hint: str, label: str) -> str:
+    """One interactive question: what to do, a muted hint, then the input line."""
+    out.console.print()
+    out.console.print(title, style="bold #f2ede8")
+    out.console.print(hint, style="grey62")
+    return out.console.input(f"[bold #e02626]›[/] {label}: ").strip()
 
 
 def _chooser(out: Out):
@@ -187,11 +203,12 @@ def _chooser(out: Out):
 
     def choose(cands: list) -> int:
         out.stop_bar()
-        out.say(f"La pagina tiene {len(cands)} videos:")
+        out.console.print(f"\nLa página tiene {len(cands)} videos", style="bold #f2ede8")
         for n, c in enumerate(cands, 1):
-            out.say(f"  {n}. {c}")
+            out.console.print(f"  {n}. {c}", markup=False)
         while True:
-            ans = input(f"Cual bajo? [1-{len(cands)}, Enter = 1]: ").strip()
+            ans = out.console.input(
+                f"[bold #e02626]›[/] ¿Cuál bajo? [grey62](1-{len(cands)}, Enter = 1)[/]: ").strip()
             if not ans:
                 return 0
             if ans.isdigit() and 1 <= int(ans) <= len(cands):
